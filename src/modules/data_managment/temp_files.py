@@ -6,9 +6,9 @@ from src.config.config_paths import PATH_TEMP_FILES
 
 
 def create_temp_file_copy(
-    source_path: Path,
-    *,
-    temp_root: Path | None = None,
+        source_path: Path,
+        *,
+        temp_root: Path | None = None,
 ) -> Path:
     source_path = source_path.resolve()
 
@@ -42,7 +42,7 @@ def create_temp_csv_file(source_path: Path) -> Path:
     path_temp_csv_folder.mkdir(exist_ok=True)
 
     with tempfile.NamedTemporaryFile(
-        dir=path_temp_csv_folder, prefix="temp_", suffix=".csv", delete=False
+            dir=path_temp_csv_folder, prefix="temp_", suffix=".csv", delete=False
     ) as temp_file:
         temp_csv_path = Path(temp_file.name)
         return temp_csv_path

@@ -7,16 +7,16 @@ import numpy as np
 import optuna
 import torch
 
-from src.config.config_mcad_parameters import OUTPUT_NEURON_LIST
-from src.modules.neuronal_networks.data_types import (
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
+from modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
     TrainValidationTestDataTensors,
 )
-from src.modules.neuronal_networks.nn_training_torch import NNTrainer
-from src.modules.neuronal_networks.NN_types.cnn_autoencoder import (
+from modules.neuronal_networks.training.trainer import NNTrainer
+from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
 )
-from src.modules.neuronal_networks.NN_types.mlp_with_torch import MLP
+from src.modules.neuronal_networks.models.mlp import MLP
 from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkArchitecture,
     NetworkSearchSpace,
@@ -27,20 +27,20 @@ from src.modules.neuronal_networks.optimization.optimization_types import (
 
 class Objective:
     def __init__(
-        self,
-        data: TrainValidationTestDataTensors,
-        trainer: NNTrainer,
-        network_type: NetworkType,
-        channel_index: int,
-        search_space: NetworkSearchSpace,
-        seed: int,
-        trained_autoencoder: Conv3dAutoencoder | None = None,
+            self,
+            data: TrainValidationTestDataTensors,
+            trainer: NNTrainer,
+            network_type: NetworkType,
+            channel_index: int,
+            search_space: NetworkSearchSpace,
+            seed: int,
+            trained_autoencoder: Conv3dAutoencoder | None = None,
     ) -> None:
         if network_type not in ("MLP", "CNN"):
             raise ValueError("network_type must be 'MLP' or 'CNN'.")
 
         if type(channel_index) is not int or not 0 <= channel_index < len(
-            OUTPUT_NEURON_LIST
+                OUTPUT_NEURON_LIST
         ):
             raise ValueError("Invalid output channel index.")
 
@@ -68,7 +68,7 @@ class Objective:
                 raise ValueError("The supplied CNN has an incompatible map shape.")
 
     def __call__(self, trial: optuna.Trial) -> float:
-        trial_seed: int = (self.seed + trial.number) % 2**32
+        trial_seed: int = (self.seed + trial.number) % 2 ** 32
         random.seed(trial_seed)
         np.random.seed(trial_seed)
         torch.manual_seed(trial_seed)

@@ -3,19 +3,24 @@ import logging
 
 from src.config.config_mcad_parameters import (
     AXIS_LIST,
-    OUTPUT_NEURON_LIST,
 )
-from src.modules.neuronal_networks.autoencoder_collection import (
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
+from modules.neuronal_networks.models.autoencoder_collection import (
     AutoencoderCollection,
 )
-from src.modules.neuronal_networks.data_types import (
+from modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
-from src.modules.neuronal_networks.nn_training_torch import NNTrainer
-from src.modules.neuronal_networks.NN_types.cnn_autoencoder import (
+from modules.neuronal_networks.training.trainer import NNTrainer
+from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
 )
-from src.modules.neuronal_networks.NN_types.mlp_with_torch import MLP
+from src.modules.neuronal_networks.models.mlp import MLP
+from modules.neuronal_networks.training.resources import (
+    release_training_resources,
+)
+from collections.abc import Callable
+
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +30,11 @@ class AutoencoderCollectionTrainer:
         self.nn_trainer: NNTrainer = nn_trainer
 
     def fit(
-        self,
-        autoencoders: tuple[Conv3dAutoencoder, ...],
-        data: TrainValidationTestDataTensors,
+            self,
+            autoencoders: tuple[Conv3dAutoencoder, ...],
+            data: TrainValidationTestDataTensors,
+            *,
+            on_channel_complete: Callable[[int], None] | None = None,
     ) -> AutoencoderCollection:
 
         channel_count: int = len(OUTPUT_NEURON_LIST)
@@ -36,13 +43,13 @@ class AutoencoderCollectionTrainer:
             raise ValueError("Exactly one autoencoder per output channel is required.")
 
         for split_name, split in (
-            ("train", data.train),
-            ("validation", data.validation),
+                ("train", data.train),
+                ("validation", data.validation),
         ):
             if (
-                split.map_tensor.ndim != 5
-                or split.map_tensor.shape[-1] != channel_count
-                or split.map_tensor.shape[0] == 0
+                    split.map_tensor.ndim != 5
+                    or split.map_tensor.shape[-1] != channel_count
+                    or split.map_tensor.shape[0] == 0
             ):
                 raise ValueError(f"Invalid autoencoder training data: {split_name}")
 
@@ -71,9 +78,9 @@ class AutoencoderCollectionTrainer:
         expected_shape: tuple[int, ...] = tuple(data.train.map_tensor.shape[1:-1])
 
         for channel_name, autoencoder in zip(
-            OUTPUT_NEURON_LIST,
-            collection.autoencoders,
-            strict=True,
+                OUTPUT_NEURON_LIST,
+                collection.autoencoders,
+                strict=True,
         ):
             if tuple(autoencoder.map_shape) != expected_shape:
                 raise ValueError(
@@ -93,18 +100,28 @@ class AutoencoderCollectionTrainer:
                 autoencoder.latent_dim,
             )
 
-            trained_network: MLP | Conv3dAutoencoder = self.nn_trainer.start(
-                neuronal_network=autoencoder,
-                train_data=data.train.select_channel(channel_index),
-                validation_data=data.validation.select_channel(channel_index),
-                trained_autoencoder=None,
-            )
+            try:
+                trained_network: MLP | Conv3dAutoencoder = (
+                    self.nn_trainer.start(
+                        neuronal_network=autoencoder,
+                        train_data=data.train.select_channel(channel_index),
+                        validation_data=data.validation.select_channel(
+                            channel_index
+                        ),
+                        trained_autoencoder=None,
+                    )
+                )
+            finally:
+                release_training_resources(self.nn_trainer)
 
             if not isinstance(trained_network, Conv3dAutoencoder):
                 raise TypeError("Autoencoder training must return a Conv3dAutoencoder.")
 
             if trained_network is not autoencoder:
                 raise RuntimeError("NNTrainer unexpectedly returned a different model.")
+
+            if on_channel_complete is not None:
+                on_channel_complete(channel_index)
 
         collection.freeze()
 

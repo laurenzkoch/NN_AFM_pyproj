@@ -16,9 +16,7 @@ import optuna
 import torch
 from optuna.storages import JournalStorage
 
-from src.config.config_mcad_parameters import (
-    OUTPUT_NEURON_LIST,
-)
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.config.config_paths import PATH_DATA
 from src.modules.data_managment.experiment_utils import (
     canonical_hash,
@@ -26,11 +24,11 @@ from src.modules.data_managment.experiment_utils import (
     validate_search_settings,
 )
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
-from src.modules.neuronal_networks.data_types import (
+from modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
-from src.modules.neuronal_networks.nn_training_torch import NNTrainer
-from src.modules.neuronal_networks.NN_types.cnn_autoencoder import (
+from modules.neuronal_networks.training.trainer import NNTrainer
+from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
 )
 from src.modules.neuronal_networks.optimization.journal_storage import (
@@ -69,21 +67,21 @@ class OptimizationResult:
 
 class NNOptimizer:
     def __init__(
-        self,
-        data: TrainValidationTestDataTensors,
-        progress_queue: ProcessQueue[PipelineEvent],
-        trainer: NNTrainer,
-        network_type: NetworkType,
-        channel_index: int,
-        search_space: NetworkSearchSpace,
-        num_workers: int = 4,
-        n_trials: int = 50,
-        seed: int = 42,
-        worker_timeout_seconds: float | None = None,
-        log_queue: ProcessQueue[logging.LogRecord] | None = None,
-        cancellation: CancellationToken | None = None,
-        trained_autoencoder: Conv3dAutoencoder | None = None,
-        resume_study_name: str | None = None,
+            self,
+            data: TrainValidationTestDataTensors,
+            progress_queue: ProcessQueue[PipelineEvent],
+            trainer: NNTrainer,
+            network_type: NetworkType,
+            channel_index: int,
+            search_space: NetworkSearchSpace,
+            num_workers: int = 4,
+            n_trials: int = 50,
+            seed: int = 42,
+            worker_timeout_seconds: float | None = None,
+            log_queue: ProcessQueue[logging.LogRecord] | None = None,
+            cancellation: CancellationToken | None = None,
+            trained_autoencoder: Conv3dAutoencoder | None = None,
+            resume_study_name: str | None = None,
     ) -> None:
         validate_search_settings(
             search_space.max_num_layers,
@@ -97,18 +95,18 @@ class NNOptimizer:
             raise ValueError("network_type must be 'MLP' or 'CNN'.")
 
         if type(channel_index) is not int or not 0 <= channel_index < len(
-            OUTPUT_NEURON_LIST
+                OUTPUT_NEURON_LIST
         ):
             raise ValueError("Invalid output channel index.")
 
         if network_type == "CNN" and trained_autoencoder is not None:
             raise ValueError("CNN optimization cannot receive a trained autoencoder.")
 
-        if type(seed) is not int or not 0 <= seed <= 2**32 - num_workers:
+        if type(seed) is not int or not 0 <= seed <= 2 ** 32 - num_workers:
             raise ValueError("Invalid seed.")
 
         if worker_timeout_seconds is not None and (
-            not np.isfinite(worker_timeout_seconds) or worker_timeout_seconds <= 0
+                not np.isfinite(worker_timeout_seconds) or worker_timeout_seconds <= 0
         ):
             raise ValueError("Worker timeout must be finite and positive.")
 
@@ -280,9 +278,9 @@ class NNOptimizer:
         raw_layers: object = raw_architecture.get("layers")
 
         if (
-            not isinstance(raw_layers, list)
-            or not raw_layers
-            or any(type(value) is not int for value in raw_layers)
+                not isinstance(raw_layers, list)
+                or not raw_layers
+                or any(type(value) is not int for value in raw_layers)
         ):
             raise ValueError("Invalid layer sizes in the best trial.")
 
@@ -346,7 +344,7 @@ class NNOptimizer:
             digest.update(canonical_hash(descriptor).encode("ascii"))
             digest.update(tensor.reshape(-1).view(torch.uint8).numpy().tobytes())
 
-        return {
+        config: dict[str, object] = {
             "input_channels": autoencoder.input_channels,
             "features": list(autoencoder.features),
             "latent_dim": autoencoder.latent_dim,
@@ -356,17 +354,26 @@ class NNOptimizer:
             "state_sha256": digest.hexdigest(),
         }
 
+        return config
+
     def _experiment_config(self) -> dict[str, object]:
         root = PATH_DATA.parent
 
         relevant_sources: tuple[str, ...] = (
             "src/config/config_mcad_parameters.py",
-            "src/modules/neuronal_networks/manipulating_data.py",
-            "src/modules/neuronal_networks/data_types.py",
+            "src/config/config_nn_parameters.py",
+            "src/modules/neuronal_networks/data/loading.py",
+            "src/modules/neuronal_networks/data/sources.py",
+            "src/modules/neuronal_networks/data/tensors.py",
             "src/modules/data_managment/grid_alignment.py",
-            "src/modules/neuronal_networks/nn_training_torch.py",
-            "src/modules/neuronal_networks/NN_types/mlp_with_torch.py",
-            "src/modules/neuronal_networks/NN_types/cnn_autoencoder.py",
+            "src/modules/neuronal_networks/training/trainer.py",
+            "src/modules/neuronal_networks/training/resources.py",
+            "src/modules/neuronal_networks/training/surrogate.py",
+            "src/modules/neuronal_networks/training/autoencoder_collection.py",
+            "src/modules/neuronal_networks/models/surrogate.py",
+            "src/modules/neuronal_networks/models/autoencoder_collection.py",
+            "src/modules/neuronal_networks/models/mlp.py",
+            "src/modules/neuronal_networks/models/autoencoder.py",
             "src/modules/neuronal_networks/optimization/optimization_types.py",
             "src/modules/neuronal_networks/optimization/optimizer.py",
             "src/modules/neuronal_networks/optimization/objective.py",
@@ -416,7 +423,7 @@ class NNOptimizer:
                 "loss_scope": (
                     "small_map"
                     if self.network_type == "MLP"
-                    and self.trained_autoencoder is not None
+                       and self.trained_autoencoder is not None
                     else "full_map"
                 ),
             },
@@ -483,7 +490,10 @@ class NNOptimizer:
             "experiment_fingerprint"
         )
 
-        if existing_fingerprint is None and study.trials:
+        if (
+            existing_fingerprint is None
+            and study.get_trials(deepcopy=False)
+        ):
             raise ValueError(
                 "The study in question contains trials "
                 "without an experiment ID."
@@ -509,14 +519,30 @@ class NNOptimizer:
         return study
 
     def _run_workers(
-        self,
-        worker_trial_counts: tuple[int, ...],
+            self,
+            worker_trial_counts: tuple[int, ...],
     ) -> None:
         processes: list[Process] = []
         deadline = (
             None
             if self.worker_timeout_seconds is None
             else time.monotonic() + self.worker_timeout_seconds
+        )
+
+        worker_data: TrainValidationTestDataTensors = (
+            TrainValidationTestDataTensors(
+                train=self.data.train,
+                validation=self.data.validation,
+                test=None,
+                map_axes=self.data.map_axes,
+                target_minimum=self.data.target_minimum,
+                target_denominator=self.data.target_denominator,
+                split_machine_ids={
+                    **self.data.split_machine_ids,
+                    "test": (),
+                },
+                source_hashes=self.data.source_hashes,
+            )
         )
 
         try:
@@ -529,7 +555,7 @@ class NNOptimizer:
                 process = Process(
                     target=optuna_worker,
                     kwargs={
-                        "data": self.data,
+                        "data": worker_data,
                         "trainer": self.trainer,
                         "network_type": self.network_type,
                         "channel_index": self.channel_index,

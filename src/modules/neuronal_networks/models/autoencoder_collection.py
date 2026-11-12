@@ -4,11 +4,11 @@ import torch
 from torch import Tensor
 
 from src.config.config_mcad_parameters import AXIS_LIST, OUTPUT_NEURON_LIST
-from src.modules.neuronal_networks.data_types import (
+from modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
     TrainValidationTestDataTensors,
 )
-from src.modules.neuronal_networks.NN_types.cnn_autoencoder import (
+from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
 )
 
@@ -43,8 +43,8 @@ class AutoencoderCollection:
             raise ValueError("Each output channel requires an independent autoencoder.")
 
         for name, values in (
-            ("target_minimum", self.target_minimum),
-            ("target_denominator", self.target_denominator),
+                ("target_minimum", self.target_minimum),
+                ("target_denominator", self.target_denominator),
         ):
             if values.shape != (channel_count,):
                 raise ValueError(f"{name} must contain one value per output channel.")
@@ -75,8 +75,8 @@ class AutoencoderCollection:
         return self.autoencoders[channel_index]
 
     def prepare_data(
-        self,
-        data: TrainValidationTestDataTensors,
+            self,
+            data: TrainValidationTestDataTensors,
     ) -> TrainValidationTestDataTensors:
 
         channel_count: int = len(self.channel_names)
@@ -87,10 +87,10 @@ class AutoencoderCollection:
         new_denominator: Tensor = self.target_denominator.detach().cpu().double()
 
         for name, values in (
-            ("old minimum", old_minimum),
-            ("old denominator", old_denominator),
-            ("CNN minimum", new_minimum),
-            ("CNN denominator", new_denominator),
+                ("old minimum", old_minimum),
+                ("old denominator", old_denominator),
+                ("CNN minimum", new_minimum),
+                ("CNN denominator", new_denominator),
         ):
             if values.shape != (channel_count,):
                 raise ValueError(f"Wrong number of normalization values: {name}")
@@ -99,25 +99,25 @@ class AutoencoderCollection:
                 raise ValueError(f"Non-finite normalization values: {name}")
 
         if not (
-            bool((old_denominator > 0).all().item())
-            and bool((new_denominator > 0).all().item())
+                bool((old_denominator > 0).all().item())
+                and bool((new_denominator > 0).all().item())
         ):
             raise ValueError("Normalization denominators must be strictly positive.")
 
         def rebase_split(
-            split: MachineDataTensor,
+                split: MachineDataTensor,
         ) -> MachineDataTensor:
             source: Tensor = split.map_tensor
 
             if (
-                source.ndim != 5
-                or source.shape[-1] != channel_count
-                or not source.is_floating_point()
+                    source.ndim != 5
+                    or source.shape[-1] != channel_count
+                    or not source.is_floating_point()
             ):
                 raise ValueError("Invalid map tensor for normalization conversion.")
 
             physical: Tensor = (
-                source.detach().cpu().double() * old_denominator + old_minimum
+                    source.detach().cpu().double() * old_denominator + old_minimum
             )
             normalized: Tensor = ((physical - new_minimum) / new_denominator).to(
                 dtype=source.dtype,
@@ -147,8 +147,8 @@ class AutoencoderCollection:
         return prepared
 
     def validate_compatible(
-        self,
-        data: TrainValidationTestDataTensors,
+            self,
+            data: TrainValidationTestDataTensors,
     ) -> None:
 
         if set(self.map_axes) != set(AXIS_LIST) or set(data.map_axes) != set(AXIS_LIST):
@@ -172,35 +172,35 @@ class AutoencoderCollection:
         )
 
         for channel_name, autoencoder in zip(
-            self.channel_names,
-            self.autoencoders,
-            strict=True,
+                self.channel_names,
+                self.autoencoders,
+                strict=True,
         ):
             if tuple(autoencoder.map_shape) != expected_shape:
                 raise ValueError(f"Autoencoder map shape differs: {channel_name}")
 
         for name, saved, current in (
-            (
-                "target_minimum",
-                self.target_minimum,
-                data.target_minimum,
-            ),
-            (
-                "target_denominator",
-                self.target_denominator,
-                data.target_denominator,
-            ),
+                (
+                        "target_minimum",
+                        self.target_minimum,
+                        data.target_minimum,
+                ),
+                (
+                        "target_denominator",
+                        self.target_denominator,
+                        data.target_denominator,
+                ),
         ):
             if not torch.equal(
-                saved.detach().cpu().double(),
-                current.detach().cpu().double(),
+                    saved.detach().cpu().double(),
+                    current.detach().cpu().double(),
             ):
                 raise ValueError(f"Autoencoder normalization differs: {name}")
 
         for split_name in ("train", "validation"):
             if (
-                split_name not in self.split_machine_ids
-                or split_name not in data.split_machine_ids
+                    split_name not in self.split_machine_ids
+                    or split_name not in data.split_machine_ids
             ):
                 raise ValueError(f"Missing dataset split: {split_name}")
 
@@ -208,7 +208,7 @@ class AutoencoderCollection:
             current_ids: tuple[str, ...] = data.split_machine_ids[split_name]
 
             if len(set(saved_ids)) != len(saved_ids) or len(set(current_ids)) != len(
-                current_ids
+                    current_ids
             ):
                 raise ValueError(f"Duplicate machine IDs in split: {split_name}")
 
@@ -233,10 +233,10 @@ class AutoencoderCollection:
     def reconstruct(self, map_tensor: Tensor) -> Tensor:
         """Reconstruct all output channels using their trained CNNs."""
         if (
-            map_tensor.ndim != 5
-            or map_tensor.shape[-1] != len(self.channel_names)
-            or map_tensor.shape[0] == 0
-            or not map_tensor.is_floating_point()
+                map_tensor.ndim != 5
+                or map_tensor.shape[-1] != len(self.channel_names)
+                or map_tensor.shape[0] == 0
+                or not map_tensor.is_floating_point()
         ):
             raise ValueError(
                 "Expected a nonempty map tensor with one channel per configured output."
@@ -248,9 +248,9 @@ class AutoencoderCollection:
         map_shape: tuple[int, ...] = tuple(map_tensor.shape[1:-1])
 
         for channel_name, autoencoder in zip(
-            self.channel_names,
-            self.autoencoders,
-            strict=True,
+                self.channel_names,
+                self.autoencoders,
+                strict=True,
         ):
             if tuple(autoencoder.map_shape) != map_shape:
                 raise ValueError(
@@ -262,7 +262,7 @@ class AutoencoderCollection:
         for channel_index, autoencoder in enumerate(self.autoencoders):
             autoencoder.eval()
 
-            channel_map: Tensor = map_tensor[..., channel_index : channel_index + 1]
+            channel_map: Tensor = map_tensor[..., channel_index: channel_index + 1]
             reconstruction: Tensor = autoencoder(channel_map)
 
             if reconstruction.shape != channel_map.shape:

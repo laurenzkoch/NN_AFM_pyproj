@@ -19,6 +19,10 @@ from src.modules.runtime.contracts import (
     PipelineUIFactory,
 )
 from src.modules.runtime.events import EventType, PipelineEvent
+from src.modules.runtime.progress_timing import (
+    ProgressTiming,
+    format_duration,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +33,10 @@ class PipelineService(Protocol):
 
 class MyPipeline:
     def __init__(
-        self,
-        service_name: str,
-        num_kernel: int = 1,
-        ui_factory: PipelineUIFactory | None = None,
+            self,
+            service_name: str,
+            num_kernel: int = 1,
+            ui_factory: PipelineUIFactory | None = None,
     ) -> None:
         self._used = False
         self._start_lock = Lock()
@@ -53,6 +57,12 @@ class MyPipeline:
         self.ui_factory: PipelineUIFactory | None = ui_factory
         self.ui: PipelineUI | None = None
         self._terminal_received = False
+        self._terminal_event: EventType | None = None
+        self._timing: ProgressTiming | None = None
+        self._training_timing: ProgressTiming | None = None
+        self._timing_total_steps: int | None = None
+        self._last_ui_value = 0
+        self._last_ui_text = "Ready"
 
         self.service: PipelineService
         self.service_thread: Thread | None = None
@@ -74,6 +84,12 @@ class MyPipeline:
                 )
 
             self._used = True
+            total = (
+                self.max_progress_steps
+                if self._timing_total_steps is None
+                else self._timing_total_steps
+            )
+            self._timing = ProgressTiming(total)
 
     def _run_pipeline(self) -> None:
         root_logger = logging.getLogger()
@@ -192,9 +208,12 @@ class MyPipeline:
         thread = self.service_thread
 
         if ui is None or thread is None:
-            raise RuntimeError("GUI und Servicethread are not initialized.")
+            raise RuntimeError(
+                "GUI und Servicethread are not initialized."
+            )
 
         saw_empty = False
+
         for _ in range(100):
             try:
                 event = self.progress_queue.get_nowait()
@@ -202,19 +221,143 @@ class MyPipeline:
                 saw_empty = True
                 break
 
-            value, text, terminal = self._queue_adapter(event)
+            if (
+                event.event_type == EventType.STARTED
+                and event.outcome == "final_training_started"
+            ):
+                if event.max_steps is None:
+                    raise ValueError(
+                        "Final training requires a channel count."
+                    )
 
-            if not ui.close_requested:
-                ui.update_ui(
-                    text=text,
-                    _value=value,
-                    max_steps=self.max_progress_steps,
-                    overall_value=self.overall_value,
+                self._training_timing = ProgressTiming(event.max_steps)
+
+            if (
+                event.event_type == EventType.PROGRESS
+                and event.outcome == "final_training_channel_completed"
+            ):
+                training_timing = self._training_timing
+
+                if training_timing is None:
+                    raise RuntimeError(
+                        "Final training timing was not started."
+                    )
+
+                training_timing.advance(event.increment)
+
+                value, text, terminal = (
+                    self._last_ui_value,
+                    event.text,
+                    False,
+                )
+            else:
+                value, text, terminal = self._queue_adapter(event)
+            self._last_ui_value = value
+            self._last_ui_text = text
+
+            timing = self._timing
+
+            if (
+                    timing is not None
+                    and event.event_type == EventType.PROGRESS
+            ):
+                if event.outcome in (
+                        "simulated",
+                        "dropped",
+                        "existing",
+                        "copied",
+                        "trial_completed",
+                        "trials_restored",
+                ):
+                    timing.advance(
+                        event.increment,
+                        credited=event.outcome in (
+                            "dropped",
+                            "existing",
+                            "copied",
+                            "trials_restored",
+                        ),
+                    )
+
+            if terminal:
+                self._terminal_event = event.event_type
+
+                if self._training_timing is not None:
+                    self._training_timing.stop()
+
+                if timing is not None:
+                    timing.stop()
+
+            self._terminal_received = (
+                    self._terminal_received or terminal
+            )
+
+        if not ui.close_requested:
+            text = self._last_ui_text
+            timing = self._timing
+
+            if timing is not None:
+                if self._terminal_event == EventType.CANCELLED:
+                    remaining = "Aborted"
+
+                elif self._terminal_event == EventType.FAILED:
+                    remaining = "Failed"
+
+                elif self._terminal_event == EventType.FINISHED:
+                    remaining = "00:00:00"
+
+                elif self._training_timing is not None:
+                    training_timing = self._training_timing
+
+                    if (
+                        training_timing.completed_units
+                        == training_timing.total_units
+                    ):
+                        remaining = "Final phase underway"
+                    else:
+                        estimate = training_timing.remaining_seconds
+
+                        remaining = (
+                            "is calculated (finales Training)"
+                            if estimate is None
+                            else (
+                                f"{format_duration(estimate)} "
+                                "(finales Training)"
+                            )
+                        )
+
+                elif (
+                        timing.completed_units
+                        == timing.total_units
+                ):
+                    remaining = "Final phase underway"
+
+                else:
+                    estimate = timing.remaining_seconds
+                    remaining = (
+                        "is calculated"
+                        if estimate is None
+                        else format_duration(estimate)
+                    )
+
+                text += (
+                    "\nDuration: "
+                    f"{format_duration(timing.elapsed_seconds)}"
+                    f"\nEstimated time remaining: {remaining}"
                 )
 
-            self._terminal_received = self._terminal_received or terminal
+            ui.update_ui(
+                text=text,
+                _value=self._last_ui_value,
+                max_steps=self.max_progress_steps,
+                overall_value=self.overall_value,
+            )
 
-        if self._terminal_received and not thread.is_alive() and saw_empty:
+        if (
+                self._terminal_received
+                and not thread.is_alive()
+                and saw_empty
+        ):
             ui.mark_finished()
             return
 

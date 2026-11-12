@@ -11,8 +11,8 @@ import optuna
 import pytest
 from optuna.storages import JournalStorage
 
-from src.modules.neuronal_networks.data_types import TrainValidationTestDataTensors
-from src.modules.neuronal_networks.nn_training_torch import NNTrainer
+from modules.neuronal_networks.data.tensors import TrainValidationTestDataTensors
+from modules.neuronal_networks.training.trainer import NNTrainer
 from src.modules.neuronal_networks.optimization.journal_storage import (
     create_journal_storage,
 )

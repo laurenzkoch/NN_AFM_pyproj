@@ -10,8 +10,8 @@ import pytest
 
 from src.modules.data_managment.simulation_metadata import SimulationMetadata
 from src.modules.domain.reference_run import ReferenceRunResult
-from src.modules.neuronal_networks.data_types import TrainValidationTestDataTensors
-from src.modules.neuronal_networks.nn_training_torch import NNTrainer
+from modules.neuronal_networks.data.tensors import TrainValidationTestDataTensors
+from modules.neuronal_networks.training.trainer import NNTrainer
 from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkSearchSpace,
 )
@@ -188,7 +188,9 @@ def test_simulation_cancellation_kills_pool_and_stops_batches(
     unfinished = [future for future in submitted if not future.done()]
 
     assert len(unfinished) == 1
-    assert instance.result_cache.dataframes == {}
+    assert len(
+        instance.csv_path.read_text(encoding="utf-8").splitlines()
+    ) == 1
 
 
 def test_optimizer_cancellation_cleans_up_all_started_workers(

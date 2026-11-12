@@ -11,12 +11,12 @@ import torch
 from optuna.storages import JournalStorage
 
 from src.config.config_logging import setup_worker_logging
-from src.config.config_mcad_parameters import OUTPUT_NEURON_LIST
-from src.modules.neuronal_networks.data_types import (
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
+from modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
-from src.modules.neuronal_networks.nn_training_torch import NNTrainer
-from src.modules.neuronal_networks.NN_types.cnn_autoencoder import (
+from modules.neuronal_networks.training.trainer import NNTrainer
+from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
 )
 from src.modules.neuronal_networks.optimization.journal_storage import (
@@ -28,24 +28,26 @@ from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkType,
 )
 from src.modules.runtime.events import EventType, PipelineEvent
+from modules.neuronal_networks.training.resources import (
+    release_training_resources,
+)
 
 logger = logging.getLogger(__name__)
 
-
 def optuna_worker(
-    data: TrainValidationTestDataTensors,
-    trainer: NNTrainer,
-    network_type: NetworkType,
-    channel_index: int,
-    search_space: NetworkSearchSpace,
-    n_trials: int,
-    progress_queue: ProcessQueue[PipelineEvent],
-    study_name: str,
-    journal_path: Path,
-    seed: int,
-    objective_seed: int,
-    log_queue: ProcessQueue[logging.LogRecord] | None = None,
-    trained_autoencoder: Conv3dAutoencoder | None = None,
+        data: TrainValidationTestDataTensors,
+        trainer: NNTrainer,
+        network_type: NetworkType,
+        channel_index: int,
+        search_space: NetworkSearchSpace,
+        n_trials: int,
+        progress_queue: ProcessQueue[PipelineEvent],
+        study_name: str,
+        journal_path: Path,
+        seed: int,
+        objective_seed: int,
+        log_queue: ProcessQueue[logging.LogRecord] | None = None,
+        trained_autoencoder: Conv3dAutoencoder | None = None,
 ) -> None:
     if log_queue is not None:
         setup_worker_logging(log_queue)
@@ -84,9 +86,15 @@ def optuna_worker(
             trained_autoencoder=trained_autoencoder,
         )
 
+        def objective_with_cleanup(trial: optuna.Trial) -> float:
+            try:
+                return objective(trial)
+            finally:
+                release_training_resources(trainer)
+
         def _progress_callback(
-            _study: optuna.Study,
-            _trial: optuna.trial.FrozenTrial,
+                _study: optuna.Study,
+                _trial: optuna.trial.FrozenTrial,
         ) -> None:
             progress_queue.put(
                 PipelineEvent(
@@ -97,7 +105,7 @@ def optuna_worker(
             )
 
         study.optimize(
-            objective,
+            objective_with_cleanup,
             n_trials=n_trials,
             callbacks=[_progress_callback],
         )

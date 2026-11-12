@@ -13,8 +13,8 @@ from src.modules.data_managment.simulation_metadata import (
 )
 
 CSV_PATH: Path = (
-    PATH_DATA_MCAD_RESULTS
-    / "Results_EMagnetic_simulation_10_10_5_GenType-v2_12.10.2026_21-45-45_CEST.csv"
+        PATH_DATA_MCAD_RESULTS
+        / "Results_EMagnetic_simulation_10_10_5_GenType-v2_12.10.2026_21-45-45_CEST.csv"
 )
 
 MOT_SHA256: str = "553b143c3e4c0861877c8e7284e6f9908e22c9d0040c6a100fec9c3ff029f852"

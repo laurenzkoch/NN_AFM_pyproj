@@ -12,7 +12,7 @@ from src.modules.data_managment.simulation_metadata import (
     metadata_path,
     write_metadata,
 )
-from src.modules.simulation.result_cache import ResultCache
+from modules.simulation.results.result_cache import ResultCache
 from tests.conftest import make_frame, write_frame
 
 
@@ -58,7 +58,10 @@ def test_cache_prefers_destination_after_append(
         0,
     )
 
-    assert len(cache.dataframes[destination.resolve().as_posix()]) == 1
+    assert (
+        cache.sources[destination.resolve().as_posix()]
+        == destination.resolve()
+    )
 
     stored = import_data_from_csv(destination)
 
@@ -118,4 +121,4 @@ def test_cache_ignores_invalid_sources(
         cache_directory=tmp_path,
     )
 
-    assert cache.dataframes == {}
+    assert cache.sources == {}

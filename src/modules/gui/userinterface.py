@@ -6,13 +6,13 @@ from types import TracebackType
 
 class MyUserInterface:
     def __init__(
-        self,
-        max_value: int,
-        process_name: str = "Progress Monitoring",
-        title: str = "Progress Monitoring",
-        geometry: str = "450x350",
-        overall_max_value: int | None = None,
-        on_cancel: Callable[[], None] | None = None,
+            self,
+            max_value: int,
+            process_name: str = "Progress Monitoring",
+            title: str = "Progress Monitoring",
+            geometry: str = "550x460",
+            overall_max_value: int | None = None,
+            on_cancel: Callable[[], None] | None = None,
     ) -> None:
         self._on_cancel: Callable[[], None] | None = on_cancel
         self.root = tk.Tk()
@@ -73,21 +73,26 @@ class MyUserInterface:
         )
         self.progressbar.pack(pady=10)
 
-        self.info_label = ttk.Label(self.root, text="Ready")
+        self.info_label = ttk.Label(
+            self.root,
+            text="Ready",
+            wraplength=500,
+            justify="left",
+        )
         self.info_label.pack(pady=10)
 
     def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
+            self,
+            exc_type: type[BaseException] | None,
+            exc_val: BaseException | None,
+            exc_tb: TracebackType | None,
     ) -> None:
         self.root.destroy()
 
     def schedule(
-        self,
-        delay_ms: int,
-        callback: Callable[[], None],
+            self,
+            delay_ms: int,
+            callback: Callable[[], None],
     ) -> None:
         self.root.after(delay_ms, callback)
 
@@ -95,12 +100,12 @@ class MyUserInterface:
         self.root.mainloop()
 
     def update_ui(
-        self,
-        text: str,
-        _value: int,
-        *,
-        max_steps: int | None = None,
-        overall_value: int | None = None,
+            self,
+            text: str,
+            _value: int,
+            *,
+            max_steps: int | None = None,
+            overall_value: int | None = None,
     ) -> None:
         if max_steps is not None:
             if max_steps < 1:
@@ -113,9 +118,9 @@ class MyUserInterface:
         self.info_label.config(text=text)
 
         if (
-            overall_value is not None
-            and self.overall_value_label is not None
-            and self.overall_progressbar is not None
+                overall_value is not None
+                and self.overall_value_label is not None
+                and self.overall_progressbar is not None
         ):
             self.overall_value_label.config(
                 text=f"Files: {overall_value} from {self.overall_max_value}"

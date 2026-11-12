@@ -9,19 +9,19 @@ from src.config.config_mcad_parameters import AXIS_LIST
 
 class GridAligner:
     def __init__(
-        self,
-        map_axes: dict[str, NDArray[np.float64]],
-        csv_decimal_places: int,
+            self,
+            map_axes: dict[str, NDArray[np.float64]],
+            csv_decimal_places: int,
     ) -> None:
         self.map_axes = map_axes
         self.csv_decimal_places = csv_decimal_places
 
     def align_axis_grid(
-        self,
-        df: pd.DataFrame,
-        axis_name: str,
-        possible_values: NDArray[np.float64],
-        positions: NDArray[np.intp],
+            self,
+            df: pd.DataFrame,
+            axis_name: str,
+            possible_values: NDArray[np.float64],
+            positions: NDArray[np.intp],
     ) -> None:
         """Assign exact grid values where rounding allows one unique match."""
         numerical_tolerance: float = 1e-10
@@ -36,7 +36,7 @@ class GridAligner:
 
         axis: NDArray[np.float64] = self.map_axes[axis_name]
         candidates = (axis[None, :] >= lower[:, None] - numerical_tolerance) & (
-            axis[None, :] <= upper[:, None] + numerical_tolerance
+                axis[None, :] <= upper[:, None] + numerical_tolerance
         )
         unique = candidates.sum(axis=1) == 1
 
@@ -99,17 +99,17 @@ class GridAligner:
         density_bounds = density[usable, None] + offsets
 
         for axis_name, current_name in (
-            (AXIS_LIST[1], "RMSPhaseCurrent_Q"),
-            (AXIS_LIST[2], "RMSPhaseCurrent_D"),
+                (AXIS_LIST[1], "RMSPhaseCurrent_Q"),
+                (AXIS_LIST[2], "RMSPhaseCurrent_D"),
         ):
             current = df[current_name].to_numpy(dtype=np.float64)
             current_bounds = current[usable, None] + offsets
 
             possible_values = (
-                np.sqrt(2.0)
-                * current_bounds[:, :, None, None]
-                * density_bounds[:, None, :, None]
-                / peak_bounds[:, None, None, :]
+                    np.sqrt(2.0)
+                    * current_bounds[:, :, None, None]
+                    * density_bounds[:, None, :, None]
+                    / peak_bounds[:, None, None, :]
             )
 
             self.align_axis_grid(

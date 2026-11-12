@@ -61,18 +61,18 @@ class SimulationMetadata(TypedDict):
 
 
 def _copy_simulation_payload(
-    payload: SimulationPayload,
+        payload: SimulationPayload,
 ) -> SimulationPayload:
     return deepcopy(payload)
 
 
 def is_compatible_metadata(
-    actual: SimulationMetadata,
-    expected: SimulationMetadata,
+        actual: SimulationMetadata,
+        expected: SimulationMetadata,
 ) -> bool:
     if (
-        actual["payload"].get("metadata_version") != 4
-        or expected["payload"].get("metadata_version") != 4
+            actual["payload"].get("metadata_version") != 4
+            or expected["payload"].get("metadata_version") != 4
     ):
         return False
 
@@ -173,8 +173,8 @@ def read_metadata(csv_path: Path) -> SimulationMetadata:
             raise ValueError("Invalid acceptance note.")
 
         if (
-            adoption.get("kind") != "legacy_assumption"
-            or adoption.get("original_setup_verified") is not False
+                adoption.get("kind") != "legacy_assumption"
+                or adoption.get("original_setup_verified") is not False
         ):
             raise ValueError("Invalid label for the old file.")
 
@@ -191,8 +191,8 @@ def read_metadata(csv_path: Path) -> SimulationMetadata:
 
 
 def write_metadata(
-    csv_path: Path,
-    document: SimulationMetadata,
+        csv_path: Path,
+        document: SimulationMetadata,
 ) -> None:
     destination: Path = metadata_path(csv_path)
 
@@ -223,8 +223,8 @@ def write_metadata(
 
 
 def prepare_result_csv(
-    csv_path: Path,
-    expected: SimulationMetadata,
+        csv_path: Path,
+        expected: SimulationMetadata,
 ) -> None:
     csv_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -259,13 +259,13 @@ def prepare_result_csv(
 
 
 def adopt_legacy_csv(
-    csv_path: Path,
-    expected: SimulationMetadata,
-    *,
-    confirmed_mot_hash: str,
-    reason: str,
-    accept_setup_assumption: bool,
-    write: bool = False,
+        csv_path: Path,
+        expected: SimulationMetadata,
+        *,
+        confirmed_mot_hash: str,
+        reason: str,
+        accept_setup_assumption: bool,
+        write: bool = False,
 ) -> SimulationMetadata:
     if not accept_setup_assumption or not reason.strip():
         raise ValueError(
@@ -306,14 +306,14 @@ def adopt_legacy_csv(
 
 
 def migrate_simulation_metadata(
-    csv_path: Path,
-    expected: SimulationMetadata,
-    *,
-    write: bool = False,
+        csv_path: Path,
+        expected: SimulationMetadata,
+        *,
+        write: bool = False,
 ) -> SimulationMetadata:
     if (
-        not is_compatible_metadata(expected, expected)
-        or "implementation_hashes" in expected["payload"]
+            not is_compatible_metadata(expected, expected)
+            or "implementation_hashes" in expected["payload"]
     ):
         raise ValueError("Expected metadata must use the new version 4 format.")
 
@@ -372,10 +372,10 @@ def migrate_simulation_metadata(
 
 
 def upgrade_grid_metadata(
-    csv_path: Path,
-    grid: MapGrid,
-    *,
-    write: bool = False,
+        csv_path: Path,
+        grid: MapGrid,
+        *,
+        write: bool = False,
 ) -> SimulationMetadata:
     """Add a CSV-verified grid while preserving the recorded setup."""
     sidecar = metadata_path(csv_path)
@@ -402,8 +402,8 @@ def upgrade_grid_metadata(
     upgraded["fingerprint"] = canonical_hash(upgraded["payload"])
 
     if (
-        file_sha256(csv_path) != original_csv_hash
-        or sidecar.read_bytes() != original_sidecar
+            file_sha256(csv_path) != original_csv_hash
+            or sidecar.read_bytes() != original_sidecar
     ):
         raise ValueError("Source changed during grid upgrade.")
 

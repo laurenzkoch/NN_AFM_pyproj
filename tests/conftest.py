@@ -63,9 +63,9 @@ from src.config.config_mcad_parameters import (  # noqa: E402
     CSV_PARAMETERS,
     DEFAULT_VALUES,
     MAP_SIZE,
-    OUTPUT_NEURON_LIST,
     REFERENCE_SPEED_RPM,
 )
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.data_managment.experiment_utils import canonical_hash  # noqa: E402
 from src.modules.data_managment.map_grid import MapGrid  # noqa: E402
 from src.modules.data_managment.simulation_metadata import (  # noqa: E402
@@ -74,11 +74,11 @@ from src.modules.data_managment.simulation_metadata import (  # noqa: E402
     write_metadata,
 )
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION  # noqa: E402
-from src.modules.neuronal_networks.data_types import (  # noqa: E402
+from modules.neuronal_networks.data.tensors import (  # noqa: E402
     MachineDataTensor,
     TrainValidationTestDataTensors,
 )
-from src.modules.neuronal_networks.manipulating_data import DataLoader  # noqa E402
+from modules.neuronal_networks.data.loading import DataLoader  # noqa E402
 from src.modules.runtime.events import PipelineEvent  # noqa: E402
 
 

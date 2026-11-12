@@ -41,14 +41,14 @@ class MapGrid:
         )
 
         if len(self.map_size) != 3 or any(
-            type(size) is not int or size < 1 for size in self.map_size
+                type(size) is not int or size < 1 for size in self.map_size
         ):
             raise ValueError("map_size must contain three positive integers.")
 
         for axis, size in zip(bounds, self.map_size, strict=True):
             if len(axis) != 2 or any(
-                type(value) not in (int, float) or not math.isfinite(value)
-                for value in axis
+                    type(value) not in (int, float) or not math.isfinite(value)
+                    for value in axis
             ):
                 raise ValueError("Each map-grid range needs two finite numbers.")
 
@@ -91,16 +91,16 @@ class MapGrid:
         ranges: list[tuple[float, float]] = []
 
         for name in (
-            "shaft_speed_norm",
-            "q_current_density",
-            "d_current_density",
+                "shaft_speed_norm",
+                "q_current_density",
+                "d_current_density",
         ):
             values = raw[name]
 
             if (
-                not isinstance(values, list)
-                or len(values) != 2
-                or any(type(value) not in (int, float) for value in values)
+                    not isinstance(values, list)
+                    or len(values) != 2
+                    or any(type(value) not in (int, float) for value in values)
             ):
                 raise ValueError(f"Invalid map-grid range: {name}")
 
@@ -143,7 +143,7 @@ class MapGrid:
             raise ValueError("Cannot confirm a map grid from an empty CSV.")
 
         conductor_area = frame["PeakCurrent"] / (
-            np.sqrt(2.0) * frame["RMSCurrentDensity"]
+                np.sqrt(2.0) * frame["RMSCurrentDensity"]
         )
 
         coordinates = (
@@ -153,17 +153,17 @@ class MapGrid:
         )
 
         if not np.allclose(
-            coordinates[0],
-            frame["ShaftSpeedNorm"],
-            rtol=1e-8,
-            atol=1e-9,
+                coordinates[0],
+                frame["ShaftSpeedNorm"],
+                rtol=1e-8,
+                atol=1e-9,
         ):
             raise ValueError("Stored and reconstructed normalized speeds disagree.")
 
         for (name, axis), values in zip(
-            self.axes().items(),
-            coordinates,
-            strict=True,
+                self.axes().items(),
+                coordinates,
+                strict=True,
         ):
             matches = np.isclose(
                 values.to_numpy(dtype=float)[:, None],

@@ -1,45 +1,27 @@
+"""Train the channel models of a surrogate model."""
+
 import copy
 import logging
-from dataclasses import dataclass
+from collections.abc import Callable
 
-import torch
-from torch import Tensor
-
-from src.config.config_mcad_parameters import OUTPUT_NEURON_LIST
-from src.modules.neuronal_networks.autoencoder_collection import (
-    AutoencoderCollection,
-)
-from src.modules.neuronal_networks.data_types import (
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
+from modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
-from src.modules.neuronal_networks.nn_training_torch import NNTrainer
-from src.modules.neuronal_networks.NN_types.cnn_autoencoder import Conv3dAutoencoder
-from src.modules.neuronal_networks.NN_types.mlp_with_torch import MLP
+from src.modules.neuronal_networks.models.autoencoder import (
+    Conv3dAutoencoder,
+)
+from src.modules.neuronal_networks.models.autoencoder_collection import (
+    AutoencoderCollection,
+)
+from src.modules.neuronal_networks.models.mlp import MLP
+from src.modules.neuronal_networks.models.surrogate import SurrogateModel
+from src.modules.neuronal_networks.training.resources import (
+    release_training_resources,
+)
+from src.modules.neuronal_networks.training.trainer import NNTrainer
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass
-class SubSurrogateModel:
-    mlp: MLP
-    cnn_autoencoder: Conv3dAutoencoder | None = None
-
-
-class SurrogateModel:
-    def __init__(self, submodels: list[SubSurrogateModel]) -> None:
-        self.submodels = submodels
-
-    @torch.no_grad()
-    def get_prediction(self, geo_tensor: Tensor) -> Tensor:
-        map_predictions: list[Tensor] = []
-        for idx, sub_model in enumerate(self.submodels):
-            prediction = sub_model.mlp(geo_tensor)
-            if sub_model.cnn_autoencoder is not None:
-                assert isinstance(sub_model.cnn_autoencoder, Conv3dAutoencoder)
-                prediction = sub_model.cnn_autoencoder.decode(prediction)
-            map_predictions.append(prediction)
-
-        return torch.cat(map_predictions, dim=-1)
 
 
 class SurrogateModelTrainer:
@@ -51,6 +33,8 @@ class SurrogateModelTrainer:
         model: SurrogateModel,
         data: TrainValidationTestDataTensors,
         autoencoders: AutoencoderCollection | None = None,
+        *,
+        on_channel_complete: Callable[[int], None] | None = None,
     ) -> SurrogateModel:
 
         channel_count: int = len(OUTPUT_NEURON_LIST)
@@ -62,22 +46,22 @@ class SurrogateModelTrainer:
             raise ValueError("Each output channel requires an independent MLP.")
 
         for split_name, split in (
-            ("train", data.train),
-            ("validation", data.validation),
+                ("train", data.train),
+                ("validation", data.validation),
         ):
             if (
-                split.map_tensor.ndim != 5
-                or split.map_tensor.shape[-1] != channel_count
-                or split.map_tensor.shape[0] == 0
-                or split.geometry_tensor.ndim != 2
-                or split.geometry_tensor.shape[0] != split.map_tensor.shape[0]
+                    split.map_tensor.ndim != 5
+                    or split.map_tensor.shape[-1] != channel_count
+                    or split.map_tensor.shape[0] == 0
+                    or split.geometry_tensor.ndim != 2
+                    or split.geometry_tensor.shape[0] != split.map_tensor.shape[0]
             ):
                 raise ValueError(f"Invalid surrogate training data: {split_name}")
 
         if (
-            data.train.map_tensor.shape[1:] != data.validation.map_tensor.shape[1:]
-            or data.train.geometry_tensor.shape[1]
-            != data.validation.geometry_tensor.shape[1]
+                data.train.map_tensor.shape[1:] != data.validation.map_tensor.shape[1:]
+                or data.train.geometry_tensor.shape[1]
+                != data.validation.geometry_tensor.shape[1]
         ):
             raise ValueError("Training and validation dimensions must match.")
 
@@ -135,12 +119,19 @@ class SurrogateModelTrainer:
                 channel_autoencoder is not None,
             )
 
-            trained_network: MLP | Conv3dAutoencoder = self.nn_trainer.start(
-                neuronal_network=part.mlp,
-                train_data=data.train.select_channel(channel_index),
-                validation_data=data.validation.select_channel(channel_index),
-                trained_autoencoder=channel_autoencoder,
-            )
+            try:
+                trained_network: MLP | Conv3dAutoencoder = (
+                    self.nn_trainer.start(
+                        neuronal_network=part.mlp,
+                        train_data=data.train.select_channel(channel_index),
+                        validation_data=data.validation.select_channel(
+                            channel_index
+                        ),
+                        trained_autoencoder=channel_autoencoder,
+                    )
+                )
+            finally:
+                release_training_resources(self.nn_trainer)
 
             if not isinstance(trained_network, MLP):
                 raise TypeError("Surrogate training must return an MLP.")
@@ -148,6 +139,9 @@ class SurrogateModelTrainer:
             trained_network.eval()
             part.mlp = trained_network
             part.cnn_autoencoder = channel_autoencoder
+
+            if on_channel_complete is not None:
+                on_channel_complete(channel_index)
 
         logger.info(
             "Completed surrogate training for %d channels",

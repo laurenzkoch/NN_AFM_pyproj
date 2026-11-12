@@ -8,8 +8,8 @@ logger = logging.getLogger(__name__)
 
 class ProcessManager:
     def __init__(
-        self,
-        path_exe: Path,
+            self,
+            path_exe: Path,
     ) -> None:
         self.path_exe = path_exe
         self.process: subprocess.Popen[bytes] | None = None
@@ -102,9 +102,9 @@ class ProcessManager:
             return False
 
     def wait_until_running(
-        self,
-        executable_name: str,
-        timeout_seconds: float = 30.0,
+            self,
+            executable_name: str,
+            timeout_seconds: float = 30.0,
     ) -> None:
         deadline: float = time.monotonic() + timeout_seconds
 

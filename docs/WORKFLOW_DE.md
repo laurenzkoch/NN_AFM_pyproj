@@ -156,7 +156,7 @@ CNN-Hauptquelle von den Testquellen ausgeschlossen. Dafür müssen das geladene
 Bundle `metrics.training_csv` und den passenden Quellenhash enthalten. Ohne
 weitere CSV wird kein Testsatz angelegt.
 
-Der [Datenlader](../src/modules/neuronal_networks/manipulating_data.py):
+Der [Datenlader](../src/modules/neuronal_networks/data/loading.py):
 
 1. Ermittelt CSV-Hashes, prüft benötigte Spalten und endliche Werte und rekonstruiert
    die zwölf Lambdas. Fehlende Spalten oder ungültige Geometrien führen zum Fehler.

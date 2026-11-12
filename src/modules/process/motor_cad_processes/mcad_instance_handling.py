@@ -19,13 +19,25 @@ from src.modules.process.worker_job import protect_worker_process_tree
 logger = logging.getLogger(__name__)
 
 _mcad_instance: MCADProcessor | None = None
+MAX_LOAD_POINTS_PER_INSTANCE: int = 125
+
+_completed_load_points: int = 0
+_restart_log_queue: ProcessQueue[logging.LogRecord] | None = None
+_restart_temp_root: Path | None = None
+_cleanup_registered: bool = False
 
 
 def init_mcad_instance(
-    log_queue: ProcessQueue[logging.LogRecord],
-    temp_root: Path | None = None,
+        log_queue: ProcessQueue[logging.LogRecord],
+        temp_root: Path | None = None,
 ) -> None:
     global _mcad_instance
+    global _completed_load_points, _restart_log_queue, _restart_temp_root
+    global _cleanup_registered
+
+    _completed_load_points = 0
+    _restart_log_queue = log_queue
+    _restart_temp_root = temp_root
 
     setup_worker_logging(log_queue)
     started = perf_counter()
@@ -40,11 +52,13 @@ def init_mcad_instance(
     try:
         protect_worker_process_tree()
 
-        Finalize(
-            None,
-            shutdown_mcad_instance,
-            exitpriority=20,
-        )
+        if not _cleanup_registered:
+            Finalize(
+                None,
+                shutdown_mcad_instance,
+                exitpriority=20,
+            )
+            _cleanup_registered = True
 
         phase = "instance_creation"
 
@@ -78,6 +92,38 @@ def init_mcad_instance(
     )
 
 
+def prepare_mcad_instance() -> None:
+    if _completed_load_points < MAX_LOAD_POINTS_PER_INSTANCE:
+        return
+
+    log_queue = _restart_log_queue
+    if log_queue is None:
+        raise RuntimeError(
+            "Motor-CAD restart context is missing."
+        )
+
+    logger.info(
+        "Motor-CAD recycling started: "
+        "pid=%d load_points=%d limit=%d",
+        os.getpid(),
+        _completed_load_points,
+        MAX_LOAD_POINTS_PER_INSTANCE,
+    )
+
+    shutdown_mcad_instance(raise_on_error=True)
+    init_mcad_instance(log_queue, _restart_temp_root)
+
+    logger.info(
+        "Motor-CAD recycling completed: pid=%d",
+        os.getpid(),
+    )
+
+
+def record_mcad_load_point() -> None:
+    global _completed_load_points
+    _completed_load_points += 1
+
+
 def get_mcad_instance() -> MCADProcessor:
     if _mcad_instance is None:
         logger.error("Worker MCAD instance not initialized.")
@@ -87,8 +133,8 @@ def get_mcad_instance() -> MCADProcessor:
 
 
 def shutdown_mcad_instance(
-    *,
-    raise_on_error: bool = False,
+        *,
+        raise_on_error: bool = False,
 ) -> None:
     global _mcad_instance
 
@@ -125,9 +171,9 @@ def shutdown_mcad_instance(
 
 
 def open_mcad_file(
-    mcad_instance: MCADProcessor,
-    *,
-    temp_root: Path | None = None,
+        mcad_instance: MCADProcessor,
+        *,
+        temp_root: Path | None = None,
 ) -> None:
     file_path: Path = create_temp_file_copy(
         Path(PATH_MCAD_BASEFILE),

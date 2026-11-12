@@ -20,23 +20,23 @@ from src.modules.geometry.lambda_geometry import (
 
 class _LegacyLatinHypercubeFactory(Protocol):
     def __call__(
-        self,
-        *,
-        d: int,
-        optimization: Literal["random-cd"],
-        seed: int,
+            self,
+            *,
+            d: int,
+            optimization: Literal["random-cd"],
+            seed: int,
     ) -> qmc.LatinHypercube: ...
 
 
 class AFMMachineGenerator:
     def __init__(
-        self,
-        num_base_designs: int,
-        num_lam_designs: int,
+            self,
+            num_base_designs: int,
+            num_lam_designs: int,
     ) -> None:
         for name, value in (
-            ("num_base_designs", num_base_designs),
-            ("num_lam_designs", num_lam_designs),
+                ("num_base_designs", num_base_designs),
+                ("num_lam_designs", num_lam_designs),
         ):
             if type(value) is not int or value < 1:
                 raise ValueError(f"{name} must be a positive integer.")
@@ -117,11 +117,11 @@ class AFMMachineGenerator:
 
     @staticmethod
     def _sampling(
-        num_of_points: int,
-        d: int,
-        lower_bounds: np.ndarray,
-        upper_bounds: np.ndarray,
-        seed: int,
+            num_of_points: int,
+            d: int,
+            lower_bounds: np.ndarray,
+            upper_bounds: np.ndarray,
+            seed: int,
     ) -> np.ndarray:
         factory: _LegacyLatinHypercubeFactory = cast(
             _LegacyLatinHypercubeFactory,

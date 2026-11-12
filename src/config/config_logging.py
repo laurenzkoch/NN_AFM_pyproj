@@ -55,7 +55,7 @@ def configure_application_logging() -> None:
 
 
 def setup_main_logging(
-    log_queue: ProcessQueue[logging.LogRecord],
+        log_queue: ProcessQueue[logging.LogRecord],
 ) -> logging.handlers.QueueListener:
     PATH_LOGS.mkdir(parents=True, exist_ok=True)
 
@@ -106,7 +106,7 @@ def setup_main_logging(
 
 
 def setup_worker_logging(
-    log_queue: ProcessQueue[logging.LogRecord],
+        log_queue: ProcessQueue[logging.LogRecord],
 ) -> None:
     root_logger = logging.getLogger()
     root_logger.setLevel(logging.INFO)

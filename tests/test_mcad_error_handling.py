@@ -1,5 +1,6 @@
 import logging
 import pickle
+from typing import cast
 from unittest.mock import Mock
 
 import pytest
@@ -15,6 +16,7 @@ from src.modules.process.motor_cad_processes import (
 )
 from src.modules.simulation import simulation as simulations
 from src.modules.simulation import workers
+from src.modules.simulation.execution.contracts import SimulationExecutor
 
 
 @pytest.fixture
@@ -240,19 +242,26 @@ def test_worker_cleanup_failure_preserves_original_error(
     assert "Unexpected worker cleanup error" in caplog.text
 
 
-def test_pool_cleanup_failure_does_not_escape(
+def test_pool_cleanup_failure_is_reported(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    pool = Mock()
-    pool.kill_workers.side_effect = RuntimeError("termination failed")
-
-    simulations.MCADSimulation._stop_pool_after_error(
-        pool,
-        "batch=b1",
+    pool = Mock(spec=SimulationExecutor)
+    pool.abort.side_effect = RuntimeError(
+        "termination failed"
     )
 
-    pool.kill_workers.assert_called_once_with()
-    assert "Process pool termination failed" in caplog.text
+    with pytest.raises(RuntimeError, match="not confirmed"):
+        simulations.MCADSimulation._stop_pool_after_error(
+            cast(SimulationExecutor, pool),
+            "batch=b1",
+        )
+
+    pool.abort.assert_called_once_with()
+
+    assert (
+        "Simulation executor termination failed"
+        in caplog.text
+    )
     assert "batch=b1" in caplog.text
 
 

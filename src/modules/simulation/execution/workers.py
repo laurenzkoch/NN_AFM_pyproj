@@ -15,8 +15,8 @@ logger = logging.getLogger(__name__)
 
 
 def _set_mcad_parameters(
-    mcad: MCADProcessor,
-    parameters: dict[str, float],
+        mcad: MCADProcessor,
+        parameters: dict[str, float],
 ) -> None:
     for name, value in parameters.items():
         if isinstance(value, np.generic):
@@ -43,27 +43,27 @@ def _set_mcad_parameters(
 
 @overload
 def execute_simulation(
-    parameter_dict: dict[str, float],
-    true_for_reference_run: Literal[False] = False,
-    *,
-    log_context: str = "",
+        parameter_dict: dict[str, float],
+        true_for_reference_run: Literal[False] = False,
+        *,
+        log_context: str = "",
 ) -> tuple[list[float] | None, bool]: ...
 
 
 @overload
 def execute_simulation(
-    parameter_dict: dict[str, float],
-    true_for_reference_run: Literal[True],
-    *,
-    log_context: str = "",
+        parameter_dict: dict[str, float],
+        true_for_reference_run: Literal[True],
+        *,
+        log_context: str = "",
 ) -> ReferenceRunResult | None: ...
 
 
 def execute_simulation(
-    parameter_dict: dict[str, float],
-    true_for_reference_run: bool = False,
-    *,
-    log_context: str = "",
+        parameter_dict: dict[str, float],
+        true_for_reference_run: bool = False,
+        *,
+        log_context: str = "",
 ) -> tuple[list[float] | None, bool] | ReferenceRunResult | None:
     context = log_context or f"task={uuid4().hex[:12]}"
     kind = "reference" if true_for_reference_run else "load"
@@ -82,6 +82,10 @@ def execute_simulation(
     )
 
     try:
+        phase = "instance_recycling"
+        mcad_instance_handling.prepare_mcad_instance()
+
+        phase = "instance_lookup"
         mcad = mcad_instance_handling.get_mcad_instance()
 
         phase = "parameter_assignment"
@@ -97,6 +101,8 @@ def execute_simulation(
             result = reference_result
         else:
             load_result = mcad.execute_mcad_simulation()
+            mcad_instance_handling.record_mcad_load_point()
+
             outcome = "completed" if load_result[1] else "rejected"
             result = load_result
 
@@ -126,8 +132,8 @@ def execute_simulation(
         try:
             mcad_instance_handling.shutdown_mcad_instance()
         except (
-            OSError,
-            RuntimeError,
+                OSError,
+                RuntimeError,
         ) as cleanup_error:
             logger.exception(
                 "Unexpected worker cleanup error: %s detail=%s",
@@ -139,9 +145,9 @@ def execute_simulation(
 
 
 def execute_reference_simulation(
-    parameter_dict: dict[str, float],
-    *,
-    log_context: str = "",
+        parameter_dict: dict[str, float],
+        *,
+        log_context: str = "",
 ) -> ReferenceRunResult | None:
     return execute_simulation(
         parameter_dict,

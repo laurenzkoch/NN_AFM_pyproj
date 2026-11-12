@@ -5,12 +5,12 @@ from pathlib import Path
 import pytest
 import torch
 
-from src.config.config_mcad_parameters import OUTPUT_NEURON_LIST
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.data_managment.experiment_utils import (
     file_sha256,
     require_disjoint_split_ids,
 )
-from src.modules.neuronal_networks.manipulating_data import DataLoader
+from modules.neuronal_networks.data.loading import DataLoader
 from src.modules.neuronal_networks.testing import calc_mse, calc_r_squared_report
 from tests.conftest import make_frame, write_frame
 

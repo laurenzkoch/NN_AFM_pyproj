@@ -1,0 +1,5 @@
+# Development environment, including runtime requirements.
+-r requirements.txt
+
+# Type information matching scipy==1.18.1.
+scipy-stubs==1.18.1.1

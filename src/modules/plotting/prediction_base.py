@@ -58,9 +58,9 @@ PREDICTION_STYLE: dict[str, object] = {
 
 
 def format_channel_metric(
-    metrics: dict[str, JSONValue],
-    metric_name: str,
-    channel_index: int,
+        metrics: dict[str, JSONValue],
+        metric_name: str,
+        channel_index: int,
 ) -> str:
     values: JSONValue = metrics[metric_name]
 
@@ -137,11 +137,11 @@ def format_mean_r2(value: JSONValue) -> str:
 
 
 def draw_prediction_axis(
-    ax: Axes,
-    evaluation: EvaluationBundle,
-    channel_index: int,
-    *,
-    include_counts: bool = False,
+        ax: Axes,
+        evaluation: EvaluationBundle,
+        channel_index: int,
+        *,
+        include_counts: bool = False,
 ) -> None:
     """Draw a prediction comparison using the shared presentation rules."""
     channel_name: str = evaluation["channel_names"][channel_index]
@@ -174,10 +174,10 @@ def draw_prediction_axis(
         prediction: Tensor = split["prediction_physical"]
 
         if (
-            reference.shape != prediction.shape
-            or reference.ndim != 5
-            or reference.shape[-1] != len(evaluation["channel_names"])
-            or reference.numel() == 0
+                reference.shape != prediction.shape
+                or reference.ndim != 5
+                or reference.shape[-1] != len(evaluation["channel_names"])
+                or reference.numel() == 0
         ):
             raise ValueError(f"Invalid evaluation tensor shape: {style.split_name}.")
 
@@ -191,8 +191,8 @@ def draw_prediction_axis(
         )
 
         if not (
-            bool(np.isfinite(reference_points).all())
-            and bool(np.isfinite(predicted_points).all())
+                bool(np.isfinite(reference_points).all())
+                and bool(np.isfinite(predicted_points).all())
         ):
             raise ValueError(f"Non-finite values: {style.split_name}, {channel_name}.")
 
@@ -238,10 +238,10 @@ def draw_prediction_axis(
     )
 
     for dataset_index, (
-        style,
-        reference_points,
-        predicted_points,
-        machine_count,
+            style,
+            reference_points,
+            predicted_points,
+            machine_count,
     ) in enumerate(datasets):
         legend_label: str = style.label
 
@@ -266,12 +266,12 @@ def draw_prediction_axis(
 
 
 def draw_channel_metrics(
-    ax: Axes,
-    evaluation: EvaluationBundle,
-    channel_index: int,
-    *,
-    include_mean: bool,
-    bbox: tuple[float, float, float, float],
+        ax: Axes,
+        evaluation: EvaluationBundle,
+        channel_index: int,
+        *,
+        include_mean: bool,
+        bbox: tuple[float, float, float, float],
 ) -> Table:
     """Draw channel metrics using the shared table formatting."""
     channel_name: str = evaluation["channel_names"][channel_index]

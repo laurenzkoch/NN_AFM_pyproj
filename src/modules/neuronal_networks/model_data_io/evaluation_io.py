@@ -8,19 +8,19 @@ from torch import Tensor
 
 from src.config.config_mcad_parameters import (
     AXIS_LIST,
-    OUTPUT_NEURON_LIST,
 )
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.data_managment.experiment_utils import file_sha256
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
-from src.modules.neuronal_networks.autoencoder_collection import (
+from modules.neuronal_networks.models.autoencoder_collection import (
     AutoencoderCollection,
 )
-from src.modules.neuronal_networks.data_types import (
+from modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
     TrainValidationTestDataTensors,
 )
 from src.modules.neuronal_networks.model_data_io.model_io import JSONValue
-from src.modules.neuronal_networks.surrogate_model import SurrogateModel
+from src.modules.neuronal_networks.models.surrogate import SurrogateModel
 from src.modules.neuronal_networks.testing import (
     R2Report,
     calc_r_squared_report,
@@ -54,11 +54,11 @@ class EvaluationBundle(TypedDict):
 
 @torch.no_grad()
 def _build_evaluation_split(
-    model: SurrogateModel | AutoencoderCollection,
-    data: MachineDataTensor,
-    machine_ids: tuple[str, ...],
-    minimum: Tensor,
-    denominator: Tensor,
+        model: SurrogateModel | AutoencoderCollection,
+        data: MachineDataTensor,
+        machine_ids: tuple[str, ...],
+        minimum: Tensor,
+        denominator: Tensor,
 ) -> EvaluationSplit:
     geometry: Tensor = data.geometry_tensor.detach().cpu().clone()
     reference: Tensor = data.map_tensor.detach().cpu().double()
@@ -75,9 +75,9 @@ def _build_evaluation_split(
         )
 
     if (
-        geometry.shape[0] == 0
-        or geometry.shape[0] != reference.shape[0]
-        or len(machine_ids) != geometry.shape[0]
+            geometry.shape[0] == 0
+            or geometry.shape[0] != reference.shape[0]
+            or len(machine_ids) != geometry.shape[0]
     ):
         raise ValueError("Machine counts and machine IDs must match.")
 
@@ -119,8 +119,8 @@ def _build_evaluation_split(
     reference_physical: Tensor = reference * scale + offset
 
     if not (
-        bool(torch.isfinite(prediction_physical).all().item())
-        and bool(torch.isfinite(reference_physical).all().item())
+            bool(torch.isfinite(prediction_physical).all().item())
+            and bool(torch.isfinite(reference_physical).all().item())
     ):
         raise ValueError("Physical evaluation values are non-finite.")
 
@@ -148,9 +148,9 @@ def _build_evaluation_split(
 
 
 def save_evaluation(
-    model_path: Path,
-    model: SurrogateModel | AutoencoderCollection,
-    data: TrainValidationTestDataTensors,
+        model_path: Path,
+        model: SurrogateModel | AutoencoderCollection,
+        data: TrainValidationTestDataTensors,
 ) -> Path:
     if isinstance(model, AutoencoderCollection):
         model.validate_compatible(data)
@@ -230,10 +230,10 @@ def save_evaluation(
 
     temporary_path: Path | None = None
     with NamedTemporaryFile(
-        dir=output_path.parent,
-        prefix=f".{output_path.stem}_",
-        suffix=".tmp",
-        delete=False,
+            dir=output_path.parent,
+            prefix=f".{output_path.stem}_",
+            suffix=".tmp",
+            delete=False,
     ) as temporary_file:
         temporary_path: Path = Path(temporary_file.name)
 

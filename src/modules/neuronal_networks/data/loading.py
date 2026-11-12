@@ -17,8 +17,8 @@ from src.config.config_mcad_parameters import (
     CSV_PARAMETERS,
     GEO_PARAMETERS,
     GEO_PARAMETERS_MIN_MAX_DICT,
-    OUTPUT_NEURON_LIST,
 )
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.data_managment.csv_io import import_data_from_csv
 from src.modules.data_managment.experiment_utils import (
     file_sha256,
@@ -37,7 +37,7 @@ from src.modules.geometry.lambda_geometry import (
     LambdaValues,
     lambdas_from_geometry,
 )
-from src.modules.neuronal_networks.data_types import (
+from modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
     TrainValidationTestDataTensors,
 )
@@ -66,7 +66,7 @@ class DataLoader:
         )
 
     def load(
-        self, filename: str, test_filenames: tuple[str, ...] = ()
+            self, filename: str, test_filenames: tuple[str, ...] = ()
     ) -> TrainValidationTestDataTensors:
         names = (filename, *test_filenames)
 
@@ -175,13 +175,13 @@ class DataLoader:
 
     @staticmethod
     def check_split_overlap(
-        train_geometry: torch.Tensor,
-        validation_geometry: torch.Tensor,
-        test_geometry: torch.Tensor,
+            train_geometry: torch.Tensor,
+            validation_geometry: torch.Tensor,
+            test_geometry: torch.Tensor,
     ) -> None:
 
         def machine_keys(
-            geometry: Tensor,
+                geometry: Tensor,
         ) -> set[tuple[float, ...]]:
             return {
                 tuple(float(value) for value in row)
@@ -279,14 +279,14 @@ class DataLoader:
             raise ValueError("'ShaftSpeed' must not be negative.")
 
         expected_base_speed = (
-            df["DCBusVoltage"] / df["ReferenceKeFundamental"] * 60.0 / math.tau
+                df["DCBusVoltage"] / df["ReferenceKeFundamental"] * 60.0 / math.tau
         )
 
         if not np.allclose(
-            df["BaseSpeedRPM"],
-            expected_base_speed,
-            rtol=1e-8,
-            atol=1e-8,
+                df["BaseSpeedRPM"],
+                expected_base_speed,
+                rtol=1e-8,
+                atol=1e-8,
         ):
             raise ValueError(
                 "BaseSpeedRPM is inconsistent with voltage and reference Ke."
@@ -295,10 +295,10 @@ class DataLoader:
         df[AXIS_LIST[0]] = df["ShaftSpeed"] / df["BaseSpeedRPM"]
 
         if not np.allclose(
-            df[AXIS_LIST[0]],
-            df["ShaftSpeedNorm"],
-            rtol=1e-8,
-            atol=1e-9,
+                df[AXIS_LIST[0]],
+                df["ShaftSpeedNorm"],
+                rtol=1e-8,
+                atol=1e-9,
         ):
             raise ValueError(
                 "Stored normalized speed disagrees with reconstructed speed."
@@ -337,12 +337,12 @@ class DataLoader:
 
     @staticmethod
     def _create_tensors(
-        machine_groups: DataFrameGroupBy,
-        map_indices: dict[str, dict[float, int]],
-        num_machines: int,
+            machine_groups: DataFrameGroupBy,
+            map_indices: dict[str, dict[float, int]],
+            num_machines: int,
     ) -> MachineDataTensor:
         def _get_map_coordinates(
-            _row: pd.Series, idx_dict: dict[str, dict[float, int]]
+                _row: pd.Series, idx_dict: dict[str, dict[float, int]]
         ) -> tuple[int, ...]:
             coordinates = tuple[int, ...](
                 idx_dict[axe_label][_row[axe_label]] for axe_label in AXIS_LIST
@@ -416,8 +416,8 @@ class DataLoader:
 
     @staticmethod
     def _split_indices(
-        num_machines: int,
-        test_split: float,
+            num_machines: int,
+            test_split: float,
     ) -> tuple[Tensor, Tensor]:
         if num_machines < 5:
             raise ValueError(

@@ -23,10 +23,10 @@ _RESUME_CONTROL_FILES = frozenset(
 
 
 def validate_resume_config(
-    *,
-    saved_config: object,
-    saved_fingerprint: object,
-    current_config: dict[str, object],
+        *,
+        saved_config: object,
+        saved_fingerprint: object,
+        current_config: dict[str, object],
 ) -> None:
     if not isinstance(saved_config, dict) or not isinstance(saved_fingerprint, str):
         raise ValueError("The study has no valid recorded experiment configuration.")
@@ -53,8 +53,8 @@ def validate_resume_config(
 
     for sources in (saved_sources, current_sources):
         if not sources or any(
-            not isinstance(name, str) or not isinstance(digest, str)
-            for name, digest in sources.items()
+                not isinstance(name, str) or not isinstance(digest, str)
+                for name, digest in sources.items()
         ):
             raise ValueError("The experiment implementation hashes are invalid.")
 
@@ -72,21 +72,22 @@ def validate_resume_config(
             + ", ".join(sorted(incompatible_sources))
         )
 
+
 def find_matching_study(
-    *,
-    optimization_directory: Path,
-    current_config: dict[str, object],
+        *,
+        optimization_directory: Path,
+        current_config: dict[str, object],
 ) -> str | None:
     candidates: list[tuple[int, str]] = []
 
     for journal_path in sorted(
-        optimization_directory.glob("*/study.journal")
+            optimization_directory.glob("*/study.journal")
     ):
         study_name = journal_path.parent.name
 
         if len(study_name) != 64 or any(
-            character not in "0123456789abcdef"
-            for character in study_name
+                character not in "0123456789abcdef"
+                for character in study_name
         ):
             continue
 

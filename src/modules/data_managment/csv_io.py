@@ -38,8 +38,8 @@ def write_row_in_csv(path_results: Path, value_row: Iterable[float]) -> None:
 
 
 def write_from_csv_in_csv(
-    input_folder: Path,
-    output_file: Path,
+        input_folder: Path,
+        output_file: Path,
 ) -> None:
     csv_files = sorted(input_folder.glob(pattern="*.csv"))
     if not csv_files:

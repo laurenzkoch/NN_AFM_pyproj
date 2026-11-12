@@ -8,7 +8,7 @@ import torch
 from torch import Tensor
 
 from src.config.config_mcad_parameters import AXIS_LIST, OUTPUT_NEURON_LIST
-from src.modules.neuronal_networks.autoencoder_collection import (
+from modules.neuronal_networks.models.autoencoder_collection import (
     AutoencoderCollection,
 )
 from src.modules.neuronal_networks.model_data_io.model_io import JSONValue
@@ -37,12 +37,12 @@ class AutoencoderCollectionCheckpoint(TypedDict):
 
 
 def save_autoencoders(
-    path: Path,
-    collection: AutoencoderCollection,
-    metrics: dict[str, JSONValue],
-    seed: int,
+        path: Path,
+        collection: AutoencoderCollection,
+        metrics: dict[str, JSONValue],
+        seed: int,
 ) -> None:
-    if type(seed) is not int or not 0 <= seed < 2**32:
+    if type(seed) is not int or not 0 <= seed < 2 ** 32:
         raise ValueError("Invalid seed.")
 
     if set(collection.map_axes) != set(AXIS_LIST):
@@ -53,24 +53,26 @@ def save_autoencoders(
     )
 
     for channel_name, autoencoder in zip(
-        collection.channel_names,
-        collection.autoencoders,
-        strict=True,
+            collection.channel_names,
+            collection.autoencoders,
+            strict=True,
     ):
         if tuple(autoencoder.map_shape) != map_shape:
             raise ValueError(
                 f"Autoencoder dimensions differ from the map axes: {channel_name}"
             )
 
+    saved_map_axes: dict[str, list[float]] = {
+        name: [float(value) for value in collection.map_axes[name]]
+        for name in AXIS_LIST
+    }
+
     checkpoint: AutoencoderCollectionCheckpoint = {
         "format_version": 1,
         "model_type": "autoencoder_collection",
         "channel_names": list(collection.channel_names),
         "axis_names": list(AXIS_LIST),
-        "map_axes": {
-            name: [float(value) for value in collection.map_axes[name]]
-            for name in AXIS_LIST
-        },
+        "map_axes": saved_map_axes,
         "target_minimum": (collection.target_minimum.detach().cpu().clone()),
         "target_denominator": (collection.target_denominator.detach().cpu().clone()),
         "split_machine_ids": {
@@ -89,10 +91,10 @@ def save_autoencoders(
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.NamedTemporaryFile(
-        dir=output_path.parent,
-        prefix=".autoencoders_",
-        suffix=".pt",
-        delete=False,
+            dir=output_path.parent,
+            prefix=".autoencoders_",
+            suffix=".pt",
+            delete=False,
     ) as stream:
         temporary_path: Path = Path(stream.name)
 
@@ -110,7 +112,7 @@ def save_autoencoders(
 
 
 def load_autoencoders(
-    path: Path,
+        path: Path,
 ) -> tuple[AutoencoderCollection, AutoencoderCollectionCheckpoint]:
     raw: object = torch.load(
         Path(path),
@@ -154,12 +156,12 @@ def load_autoencoders(
         raw_axis: object = raw_axes[axis_name]
 
         if (
-            not isinstance(raw_axis, list)
-            or not raw_axis
-            or any(
-                isinstance(value, bool) or not isinstance(value, (int, float))
-                for value in raw_axis
-            )
+                not isinstance(raw_axis, list)
+                or not raw_axis
+                or any(
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            for value in raw_axis
+        )
         ):
             raise ValueError(f"Invalid coordinates for axis: {axis_name}")
 
@@ -169,7 +171,7 @@ def load_autoencoders(
         )
 
         if not bool(torch.isfinite(axis_values).all().item()) or not bool(
-            (axis_values[1:] > axis_values[:-1]).all().item()
+                (axis_values[1:] > axis_values[:-1]).all().item()
         ):
             raise ValueError(
                 f"Axis must be finite and strictly increasing: {axis_name}"
@@ -197,16 +199,25 @@ def load_autoencoders(
 
     for split_name, machine_ids in raw_splits.items():
         if (
-            not isinstance(split_name, str)
-            or not isinstance(machine_ids, (list, tuple))
-            or any(not isinstance(value, str) for value in machine_ids)
+                not isinstance(split_name, str)
+                or not isinstance(machine_ids, (list, tuple))
         ):
             raise TypeError("Invalid dataset split information.")
 
-        if len(set(machine_ids)) != len(machine_ids):
-            raise ValueError(f"Duplicate machine IDs in split: {split_name}")
+        checked_ids: list[str] = []
 
-        split_ids[split_name] = tuple(machine_ids)
+        for machine_id in machine_ids:
+            if not isinstance(machine_id, str):
+                raise TypeError("Invalid dataset split information.")
+
+            checked_ids.append(machine_id)
+
+        if len(set(checked_ids)) != len(checked_ids):
+            raise ValueError(
+                f"Duplicate machine IDs in split: {split_name}"
+            )
+
+        split_ids[split_name] = tuple(checked_ids)
 
     if not {"train", "validation"}.issubset(split_ids):
         raise ValueError("Training or validation machine IDs are missing.")
@@ -217,8 +228,8 @@ def load_autoencoders(
     raw_sources: object = raw.get("source_hashes")
 
     if not isinstance(raw_sources, dict) or any(
-        not isinstance(name, str) or not isinstance(digest, str)
-        for name, digest in raw_sources.items()
+            not isinstance(name, str) or not isinstance(digest, str)
+            for name, digest in raw_sources.items()
     ):
         raise TypeError("Invalid source hashes.")
 
@@ -227,7 +238,7 @@ def load_autoencoders(
 
     saved_seed: object = raw.get("seed")
 
-    if type(saved_seed) is not int or not 0 <= saved_seed < 2**32:
+    if type(saved_seed) is not int or not 0 <= saved_seed < 2 ** 32:
         raise ValueError("Invalid saved seed.")
 
     collection: AutoencoderCollection = AutoencoderCollection(
@@ -242,9 +253,9 @@ def load_autoencoders(
     expected_shape: tuple[int, ...] = tuple(len(map_axes[name]) for name in AXIS_LIST)
 
     for channel_name, autoencoder in zip(
-        collection.channel_names,
-        collection.autoencoders,
-        strict=True,
+            collection.channel_names,
+            collection.autoencoders,
+            strict=True,
     ):
         if tuple(autoencoder.map_shape) != expected_shape:
             raise ValueError(

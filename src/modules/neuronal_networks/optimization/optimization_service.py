@@ -4,30 +4,32 @@ from multiprocessing.queues import Queue as ProcessQueue
 
 import torch
 
-from src.config.config_mcad_parameters import OUTPUT_NEURON_LIST
-from src.modules.neuronal_networks.autoencoder_collection import (
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
+from modules.neuronal_networks.models.autoencoder_collection import (
     AutoencoderCollection,
 )
-from src.modules.neuronal_networks.autoencoder_collection_trainer import (
+from modules.neuronal_networks.training.autoencoder_collection import (
     AutoencoderCollectionTrainer,
 )
-from src.modules.neuronal_networks.data_types import (
+from modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
-from src.modules.neuronal_networks.nn_training_torch import NNTrainer
-from src.modules.neuronal_networks.NN_types.cnn_autoencoder import (
+from modules.neuronal_networks.training.trainer import NNTrainer
+from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
 )
-from src.modules.neuronal_networks.NN_types.mlp_with_torch import MLP
+from src.modules.neuronal_networks.models.mlp import MLP
 from src.modules.neuronal_networks.optimization.optimization_types import (
     ChannelOptimizationResult,
     NetworkSearchSpace,
     NetworkType,
 )
 from src.modules.neuronal_networks.optimization.optimizer import NNOptimizer
-from src.modules.neuronal_networks.surrogate_model import (
+from src.modules.neuronal_networks.models.surrogate import (
     SubSurrogateModel,
     SurrogateModel,
+)
+from src.modules.neuronal_networks.training.surrogate import (
     SurrogateModelTrainer,
 )
 from src.modules.runtime.cancellation import CancellationToken
@@ -117,6 +119,7 @@ class OptimizationService:
                 )
 
             results.append(channel_result)
+            del optimizer
 
         self.optimization_results = tuple(results)
         self.cancellation.raise_if_requested()
@@ -125,6 +128,8 @@ class OptimizationService:
             PipelineEvent(
                 event_type=EventType.STARTED,
                 text="Final training of the selected networks",
+                outcome="final_training_started",
+                max_steps=len(OUTPUT_NEURON_LIST),
             )
         )
 
@@ -141,8 +146,23 @@ class OptimizationService:
             len(self.optimization_results),
         )
 
+    def _on_training_channel_complete(self, channel_index: int) -> None:
+        self.progress_queue.put(
+            PipelineEvent(
+                event_type=EventType.PROGRESS,
+                text=(
+                    f"Finales Training: {channel_index + 1}/"
+                    f"{len(OUTPUT_NEURON_LIST)} Kanäle abgeschlossen"
+                ),
+                increment=1,
+                outcome="final_training_channel_completed",
+            )
+        )
+
+        self.cancellation.raise_if_requested()
+
     def _train_selected_networks(
-        self,
+            self,
     ) -> SurrogateModel | AutoencoderCollection:
         map_shape: tuple[int, ...] = tuple(self.data.train.map_tensor.shape[1:-1])
         input_count: int = self.data.train.geometry_tensor.shape[1]
@@ -157,7 +177,7 @@ class OptimizationService:
             channel_name: str = OUTPUT_NEURON_LIST[channel_result.channel_index]
 
             # Reproduce the initialization used by the selected trial.
-            torch.manual_seed((self.seed + channel_result.trial_number) % 2**32)
+            torch.manual_seed((self.seed + channel_result.trial_number) % 2 ** 32)
 
             if architecture.network_type == "CNN":
                 latent_dim: int | None = architecture.latent_dim
@@ -194,6 +214,7 @@ class OptimizationService:
             return AutoencoderCollectionTrainer(self.trainer).fit(
                 autoencoders=tuple(cnn_models),
                 data=self.data,
+                on_channel_complete=self._on_training_channel_complete,
             )
 
         model: SurrogateModel = SurrogateModel(mlp_parts)
@@ -202,4 +223,5 @@ class OptimizationService:
             model=model,
             data=self.data,
             autoencoders=self.autoencoders,
+            on_channel_complete=self._on_training_channel_complete,
         )

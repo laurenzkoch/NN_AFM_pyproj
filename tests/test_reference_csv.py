@@ -12,7 +12,7 @@ from src.modules.data_managment.csv_io import (
     import_data_from_csv,
     write_row_in_csv,
 )
-from src.modules.neuronal_networks.manipulating_data import DataLoader
+from modules.neuronal_networks.data.loading import DataLoader
 from tests.conftest import make_frame
 
 

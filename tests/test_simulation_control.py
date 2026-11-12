@@ -248,4 +248,4 @@ def test_failed_future_propagates_and_reports_no_success(
         instance._collect_results([request])
 
     assert captured.value is error
-    assert instance.result_cache.dataframes == {}
+    assert instance.result_cache.sources == {}

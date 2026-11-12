@@ -33,8 +33,8 @@ logger = logging.getLogger(__name__)
 
 
 def _design_to_string(
-    parameter_list: list[str],
-    value_list: list[float | int],
+        parameter_list: list[str],
+        value_list: list[float | int],
 ) -> str:
     return "\n".join(
         f"\t\t{var}: {value}" for var, value in zip(parameter_list, value_list)
@@ -115,8 +115,8 @@ def test_boundary_conditions(parameter_list: list[str], values: list[float]) -> 
 
     # axial
     if (
-        motor_length
-        < (2 * (stator_lam_length + airgap + magnet_length) + rotor_lam_length) - tol
+            motor_length
+            < (2 * (stator_lam_length + airgap + magnet_length) + rotor_lam_length) - tol
     ):
         logger.warning("Warning: Motor length is too short.")
         return False
@@ -226,8 +226,8 @@ class MCADProcessor:
             try:
                 self.close()
             except (
-                MCADExecutionError,
-                OSError,
+                    MCADExecutionError,
+                    OSError,
             ) as cleanup_error:
                 logger.exception(
                     "Motor-CAD cleanup failed after context startup error: %s",
@@ -238,10 +238,10 @@ class MCADProcessor:
         return self
 
     def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
+            self,
+            exc_type: type[BaseException] | None,
+            exc_val: BaseException | None,
+            exc_tb: TracebackType | None,
     ) -> None:
         if exc_type is None:
             self.close()
@@ -250,8 +250,8 @@ class MCADProcessor:
         try:
             self.close()
         except (
-            MCADExecutionError,
-            OSError,
+                MCADExecutionError,
+                OSError,
         ) as cleanup_error:
             logger.exception(
                 "Motor-CAD cleanup failed while handling another exception: %s",
@@ -301,8 +301,8 @@ class MCADProcessor:
         )
 
     def open_motorcad_file(
-        self,
-        file_path: str | Path = PATH_MCAD_BASEFILE,
+            self,
+            file_path: str | Path = PATH_MCAD_BASEFILE,
     ) -> None:
         path = Path(file_path).resolve()
 
@@ -329,9 +329,9 @@ class MCADProcessor:
         )
 
     def set_value_in_mcad(
-        self,
-        variable_name: str,
-        value: float | bool,
+            self,
+            variable_name: str,
+            value: float | bool,
     ) -> None:
         if not variable_name.strip():
             raise ValueError("variable_name must not be empty.")
@@ -511,10 +511,10 @@ class MCADProcessor:
 
     @staticmethod
     def _call_mcad(
-        operation: str,
-        call: Callable[[], T],
-        *,
-        error_type: type[MCADExecutionError] = MCADExecutionError,
+            operation: str,
+            call: Callable[[], T],
+            *,
+            error_type: type[MCADExecutionError] = MCADExecutionError,
     ) -> T:
         started = perf_counter()
 

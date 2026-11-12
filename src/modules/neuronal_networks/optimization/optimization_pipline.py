@@ -1,14 +1,14 @@
 import logging
 
-from src.config.config_mcad_parameters import OUTPUT_NEURON_LIST
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.config.config_paths import PATH_TRAINING_DATA
 from src.modules.data_managment.experiment_utils import validate_search_settings
-from src.modules.neuronal_networks.autoencoder_collection import (
+from modules.neuronal_networks.models.autoencoder_collection import (
     AutoencoderCollection,
 )
-from src.modules.neuronal_networks.data_types import TrainValidationTestDataTensors
-from src.modules.neuronal_networks.manipulating_data import DataLoader
-from src.modules.neuronal_networks.nn_training_torch import NNTrainer
+from modules.neuronal_networks.data.tensors import TrainValidationTestDataTensors
+from modules.neuronal_networks.data.loading import DataLoader
+from modules.neuronal_networks.training.trainer import NNTrainer
 from src.modules.neuronal_networks.optimization.optimization_service import (
     OptimizationService,
 )
@@ -17,7 +17,7 @@ from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkSearchSpace,
     NetworkType,
 )
-from src.modules.neuronal_networks.surrogate_model import SurrogateModel
+from src.modules.neuronal_networks.models.surrogate import SurrogateModel
 from src.modules.runtime.contracts import PipelineUIFactory
 from src.modules.runtime.events import EventType, PipelineEvent
 from src.modules.runtime.pipeline import MyPipeline
@@ -27,22 +27,22 @@ logger = logging.getLogger(__name__)
 
 class OptimizationPipline(MyPipeline):
     def __init__(
-        self,
-        csv_file: str,
-        network_type: NetworkType,
-        search_space: NetworkSearchSpace,
-        n_trials: int,
-        num_kernel: int,
-        learning_rate: float = 1e-3,
-        patience: int = 50,
-        num_epochs: int = 2000,
-        weight_decay: float = 1e-3,
-        test_filenames: tuple[str, ...] = (),
-        seed: int = 42,
-        worker_timeout_seconds: float | None = None,
-        autoencoders: AutoencoderCollection | None = None,
-        ui_factory: PipelineUIFactory | None = None,
-        resume_studies: dict[str, str] | None = None,
+            self,
+            csv_file: str,
+            network_type: NetworkType,
+            search_space: NetworkSearchSpace,
+            n_trials: int,
+            num_kernel: int,
+            learning_rate: float = 1e-3,
+            patience: int = 50,
+            num_epochs: int = 2000,
+            weight_decay: float = 1e-3,
+            test_filenames: tuple[str, ...] = (),
+            seed: int = 42,
+            worker_timeout_seconds: float | None = None,
+            autoencoders: AutoencoderCollection | None = None,
+            ui_factory: PipelineUIFactory | None = None,
+            resume_studies: dict[str, str] | None = None,
     ) -> None:
         validate_search_settings(
             search_space.max_num_layers,
@@ -88,7 +88,7 @@ class OptimizationPipline(MyPipeline):
             self.status_text: str = "Ready"
 
             self.max_progress_steps: int = (
-                len(OUTPUT_NEURON_LIST) * n_trials * self.num_workers
+                    len(OUTPUT_NEURON_LIST) * n_trials * self.num_workers
             )
 
             self.service: OptimizationService = OptimizationService(
@@ -111,9 +111,9 @@ class OptimizationPipline(MyPipeline):
             try:
                 self._close_queues()
             except (
-                OSError,
-                ValueError,
-                RuntimeError,
+                    OSError,
+                    ValueError,
+                    RuntimeError,
             ) as cleanup_error:
                 logger.exception(
                     "Queue cleanup failed during optimization initialization: %s",
@@ -143,8 +143,8 @@ class OptimizationPipline(MyPipeline):
         return result
 
     def _queue_adapter(
-        self,
-        event: PipelineEvent,
+            self,
+            event: PipelineEvent,
     ) -> tuple[int, str, bool]:
         finished: bool = False
 
@@ -156,9 +156,9 @@ class OptimizationPipline(MyPipeline):
                 self.completed_trials += event.increment
 
         elif event.event_type in (
-            EventType.FINISHED,
-            EventType.CANCELLED,
-            EventType.FAILED,
+                EventType.FINISHED,
+                EventType.CANCELLED,
+                EventType.FAILED,
         ):
             self.status_text = event.text
             finished = True

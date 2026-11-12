@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 
 def _load_report_data(
-    model_folder: str | Path,
+        model_folder: str | Path,
 ) -> tuple[Path, EvaluationBundle]:
     model_directory: Path = resolve_model_directory(model_folder)
     evaluation_path: Path = model_directory / "evaluation.pt"
@@ -78,17 +78,17 @@ def _load_report_data(
 
 
 def _load_report_checkpoint(
-    model_folder: str | Path,
-    evaluation: EvaluationBundle,
+        model_folder: str | Path,
+        evaluation: EvaluationBundle,
 ) -> ReportCheckpoint:
     """Load the complete model belonging to the saved evaluation."""
     model_directory: Path = resolve_model_directory(model_folder)
     model_filename: str = evaluation["model_filename"]
 
     if (
-        not model_filename
-        or model_filename in {".", ".."}
-        or Path(model_filename).name != model_filename
+            not model_filename
+            or model_filename in {".", ".."}
+            or Path(model_filename).name != model_filename
     ):
         raise ValueError("Invalid model filename in evaluation data.")
 
@@ -112,8 +112,8 @@ def _load_report_checkpoint(
 
 
 def _create_report_page(
-    evaluation: EvaluationBundle,
-    model_name: str,
+        evaluation: EvaluationBundle,
+        model_name: str,
 ) -> tuple[Figure, tuple[SubplotSpec, ...], Axes]:
     """Create one A4 landscape page with summary and seven plot areas."""
     fig: Figure = plt.figure(
@@ -195,8 +195,8 @@ def _create_report_page(
 
 
 def _channel_architecture_text(
-    checkpoint: ReportCheckpoint,
-    channel_index: int,
+        checkpoint: ReportCheckpoint,
+        channel_index: int,
 ) -> str:
     """Describe the networks belonging to one output channel."""
     lines: list[str] = []
@@ -232,11 +232,11 @@ def _channel_architecture_text(
 
 
 def _draw_report_panel(
-    fig: Figure,
-    panel_spec: SubplotSpec,
-    evaluation: EvaluationBundle,
-    channel_index: int,
-    checkpoint: ReportCheckpoint,
+        fig: Figure,
+        panel_spec: SubplotSpec,
+        evaluation: EvaluationBundle,
+        channel_index: int,
+        checkpoint: ReportCheckpoint,
 ) -> Axes:
     """Arrange a shared prediction plot and its channel metrics."""
     channel_name: str = evaluation["channel_names"][channel_index]
@@ -331,8 +331,8 @@ def _format_training_duration(value: float | None) -> str:
 
 
 def _training_settings_lines(
-    label: str,
-    settings: JSONValue,
+        label: str,
+        settings: JSONValue,
 ) -> list[str]:
     """Describe training settings compactly using two lines."""
     if settings is None:
@@ -353,7 +353,7 @@ def _training_settings_lines(
 
 
 def _build_model_information(
-    checkpoint: ReportCheckpoint,
+        checkpoint: ReportCheckpoint,
 ) -> str:
     """Describe training settings and the summed network training time."""
     lines: list[str]

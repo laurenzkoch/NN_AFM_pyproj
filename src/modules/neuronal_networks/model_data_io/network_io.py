@@ -4,10 +4,10 @@ from typing import Literal, TypedDict
 import torch
 from torch import Tensor, nn
 
-from src.modules.neuronal_networks.NN_types.cnn_autoencoder import (
+from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
 )
-from src.modules.neuronal_networks.NN_types.mlp_with_torch import MLP
+from src.modules.neuronal_networks.models.mlp import MLP
 
 
 class MLPCheckpoint(TypedDict):
@@ -79,7 +79,7 @@ def pack_mlp(model: MLP) -> MLPCheckpoint:
 
 
 def pack_autoencoder(
-    model: Conv3dAutoencoder,
+        model: Conv3dAutoencoder,
 ) -> AutoencoderCheckpoint:
     allowed_types: tuple[type[nn.Module], ...] = (
         nn.Sequential,
@@ -115,10 +115,10 @@ def _positive_integer(value: object, name: str) -> int:
 
 
 def _integer_tuple(
-    value: object,
-    name: str,
-    *,
-    allow_empty: bool = False,
+        value: object,
+        name: str,
+        *,
+        allow_empty: bool = False,
 ) -> tuple[int, ...]:
     if not isinstance(value, (list, tuple)):
         raise TypeError(f"{name} must contain a list or tuple.")
@@ -130,8 +130,8 @@ def _integer_tuple(
 
 
 def _restore_state(
-    model: nn.Module,
-    value: object,
+        model: nn.Module,
+        value: object,
 ) -> None:
     if not isinstance(value, dict):
         raise TypeError("state_dict must contain a dictionary.")

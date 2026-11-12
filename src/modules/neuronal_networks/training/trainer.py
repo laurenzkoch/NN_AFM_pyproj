@@ -5,20 +5,20 @@ import time
 
 import torch
 
-from src.modules.neuronal_networks.data_types import MachineDataTensor
-from src.modules.neuronal_networks.NN_types.cnn_autoencoder import Conv3dAutoencoder
-from src.modules.neuronal_networks.NN_types.mlp_with_torch import MLP
+from modules.neuronal_networks.data.tensors import MachineDataTensor
+from src.modules.neuronal_networks.models.autoencoder import Conv3dAutoencoder
+from src.modules.neuronal_networks.models.mlp import MLP
 
 logger = logging.getLogger(__name__)
 
 
 class NNTrainer:
     def __init__(
-        self,
-        learning_rate: float = 1e-3,  # not smaller than 0.00001
-        weight_decay: float = 1e-3,  #
-        num_epochs: int = 2000,
-        patience: int = 50,
+            self,
+            learning_rate: float = 1e-3,  # not smaller than 0.00001
+            weight_decay: float = 1e-3,  #
+            num_epochs: int = 2000,
+            patience: int = 50,
     ) -> None:
         if type(patience) is not int or patience < 1:
             raise ValueError("patience must be a positive integer.")
@@ -27,16 +27,16 @@ class NNTrainer:
             raise ValueError("num_epochs must be a positive integer.")
 
         if (
-            isinstance(learning_rate, bool)
-            or not math.isfinite(learning_rate)
-            or learning_rate <= 0
+                isinstance(learning_rate, bool)
+                or not math.isfinite(learning_rate)
+                or learning_rate <= 0
         ):
             raise ValueError("learning_rate must be finite and positive.")
 
         if (
-            isinstance(weight_decay, bool)
-            or not math.isfinite(weight_decay)
-            or weight_decay < 0
+                isinstance(weight_decay, bool)
+                or not math.isfinite(weight_decay)
+                or weight_decay < 0
         ):
             raise ValueError("weight_decay must be finite and non-negative.")
 
@@ -67,15 +67,15 @@ class NNTrainer:
         self.training_duration_seconds: float | None = None
 
     def start(
-        self,
-        neuronal_network: MLP | Conv3dAutoencoder,
-        train_data: MachineDataTensor,
-        validation_data: MachineDataTensor,
-        trained_autoencoder: Conv3dAutoencoder | None = None,
+            self,
+            neuronal_network: MLP | Conv3dAutoencoder,
+            train_data: MachineDataTensor,
+            validation_data: MachineDataTensor,
+            trained_autoencoder: Conv3dAutoencoder | None = None,
     ) -> MLP | Conv3dAutoencoder:
         if (
-            isinstance(neuronal_network, Conv3dAutoencoder)
-            and trained_autoencoder is not None
+                isinstance(neuronal_network, Conv3dAutoencoder)
+                and trained_autoencoder is not None
         ):
             raise ValueError(
                 "trained_autoencoder cannot be used with Conv3dAutoencoder"
@@ -129,8 +129,8 @@ class NNTrainer:
         return self.neuronal_network
 
     def _move_to_device(
-        self,
-        an_object: torch.nn.Module | None,
+            self,
+            an_object: torch.nn.Module | None,
     ) -> None:
         if an_object is not None:
             an_object.to(self.torch_device)
@@ -178,8 +178,8 @@ class NNTrainer:
                 loss = self._checked_mse(data.map_tensor, map_prediction)
 
         elif (
-            isinstance(self.neuronal_network, Conv3dAutoencoder)
-            and self.trained_autoencoder is None
+                isinstance(self.neuronal_network, Conv3dAutoencoder)
+                and self.trained_autoencoder is None
         ):
             map_prediction = self.neuronal_network(data.map_tensor)
             loss = self._checked_mse(data.map_tensor, map_prediction)
@@ -235,9 +235,9 @@ class NNTrainer:
         return small_map_pred
 
     def _checked_mse(
-        self,
-        target: torch.Tensor,
-        prediction: torch.Tensor,
+            self,
+            target: torch.Tensor,
+            prediction: torch.Tensor,
     ) -> torch.Tensor:
         if target.shape != prediction.shape:
             raise ValueError(

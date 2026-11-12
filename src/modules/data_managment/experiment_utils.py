@@ -38,11 +38,11 @@ def geometry_ids(geometry: Tensor) -> tuple[str, ...]:
 
 
 def require_disjoint_split_ids(
-    ids: Mapping[str, Collection[str]],
+        ids: Mapping[str, Collection[str]],
 ) -> None:
     names = ("train", "validation", "test")
     for i, name in enumerate(names):
-        for other in names[i + 1 :]:
+        for other in names[i + 1:]:
             overlap = set(ids[name]) & set(ids[other])
             if overlap:
                 raise ValueError(
@@ -51,7 +51,7 @@ def require_disjoint_split_ids(
 
 
 def validate_search_settings(
-    max_layers: int, max_neurons: int, step: int, trials: int, workers: int
+        max_layers: int, max_neurons: int, step: int, trials: int, workers: int
 ) -> None:
     values = (max_layers, max_neurons, step, trials, workers)
     if any(type(value) is not int or value < 1 for value in values):

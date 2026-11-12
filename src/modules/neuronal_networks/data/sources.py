@@ -14,14 +14,14 @@ logger = logging.getLogger(__name__)
 
 
 def discover_test_sources(
-    directory: Path,
-    training_filename: str,
-    *,
-    excluded_source_hash: str | None = None,
+        directory: Path,
+        training_filename: str,
+        *,
+        excluded_source_hash: str | None = None,
 ) -> tuple[str, ...]:
     if (
-        Path(training_filename).name != training_filename
-        or Path(training_filename).suffix.lower() != ".csv"
+            Path(training_filename).name != training_filename
+            or Path(training_filename).suffix.lower() != ".csv"
     ):
         raise ValueError("Use CSV filenames without a directory.")
 
@@ -49,9 +49,9 @@ def discover_test_sources(
 
     for path in sorted(directory.iterdir()):
         if (
-            not path.is_file()
-            or path.suffix.lower() != ".csv"
-            or path.resolve() == training_path.resolve()
+                not path.is_file()
+                or path.suffix.lower() != ".csv"
+                or path.resolve() == training_path.resolve()
         ):
             continue
 
@@ -59,8 +59,8 @@ def discover_test_sources(
             candidate = read_metadata(path)
 
             if not is_compatible_metadata(
-                candidate,
-                reference,
+                    candidate,
+                    reference,
             ):
                 logger.warning(
                     "Excluded optimization source: csv=%s reason=incompatible_metadata",
@@ -78,8 +78,8 @@ def discover_test_sources(
             continue
 
         if (
-            excluded_source_hash is not None
-            and file_sha256(path) == excluded_source_hash
+                excluded_source_hash is not None
+                and file_sha256(path) == excluded_source_hash
         ):
             logger.info(
                 "Excluded CNN training source from independent tests: %s",

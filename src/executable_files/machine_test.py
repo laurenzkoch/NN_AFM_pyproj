@@ -38,8 +38,8 @@ def main() -> None:
             }
 
             if not test_boundary_conditions(
-                list(parameters),
-                list(parameters.values()),
+                    list(parameters),
+                    list(parameters.values()),
             ):
                 rejected_geometries += 1
                 print(f"Boundary check failed: {parameters}")

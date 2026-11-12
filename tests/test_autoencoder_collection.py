@@ -4,16 +4,16 @@ from typing import cast
 import pytest
 import torch
 
-from src.config.config_mcad_parameters import OUTPUT_NEURON_LIST
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.data_managment.experiment_utils import file_sha256
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
-from src.modules.neuronal_networks.autoencoder_collection import (
+from modules.neuronal_networks.models.autoencoder_collection import (
     AutoencoderCollection,
 )
-from src.modules.neuronal_networks.autoencoder_collection_trainer import (
+from modules.neuronal_networks.training.autoencoder_collection import (
     AutoencoderCollectionTrainer,
 )
-from src.modules.neuronal_networks.data_types import TrainValidationTestDataTensors
+from modules.neuronal_networks.data.tensors import TrainValidationTestDataTensors
 from src.modules.neuronal_networks.model_data_io.autoencoder_io import (
     load_autoencoders,
     save_autoencoders,
@@ -26,11 +26,11 @@ from src.modules.neuronal_networks.model_data_io.model_io import (
     load_bundle,
     save_bundle,
 )
-from src.modules.neuronal_networks.nn_training_torch import NNTrainer
-from src.modules.neuronal_networks.NN_types.cnn_autoencoder import (
+from modules.neuronal_networks.training.trainer import NNTrainer
+from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
 )
-from src.modules.neuronal_networks.NN_types.mlp_with_torch import MLP
+from src.modules.neuronal_networks.models.mlp import MLP
 from src.modules.neuronal_networks.surrogate_model import (
     SubSurrogateModel,
     SurrogateModel,

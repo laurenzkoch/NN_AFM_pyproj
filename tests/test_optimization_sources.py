@@ -6,7 +6,7 @@ import pytest
 from src.modules.data_managment.experiment_utils import (
     canonical_hash,
 )
-from src.modules.data_managment.optimization_sources import (
+from modules.neuronal_networks.data.sources import (
     discover_test_sources,
 )
 from src.modules.data_managment.simulation_metadata import (
