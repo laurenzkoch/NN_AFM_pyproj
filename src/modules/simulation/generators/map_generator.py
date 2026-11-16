@@ -14,10 +14,10 @@ from src.config.config_mcad_parameters import (
 
 
 def map_generator(
-        i_min_max: tuple[float, float] = SHAFT_SPEED_NORM,
-        j_min_max: tuple[float, float] = Q_CURRENT_DENSITY,
-        k_min_max: tuple[float, float] = D_CURRENT_DENSITY,
-        map_size: tuple[int, int, int] = MAP_SIZE,
+    i_min_max: tuple[float, float] = SHAFT_SPEED_NORM,
+    j_min_max: tuple[float, float] = Q_CURRENT_DENSITY,
+    k_min_max: tuple[float, float] = D_CURRENT_DENSITY,
+    map_size: tuple[int, int, int] = MAP_SIZE,
 ) -> NDArray[np.float64]:
     """Return rows of [normalized speed, q density, d density].
 

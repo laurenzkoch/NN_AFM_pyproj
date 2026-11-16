@@ -16,11 +16,9 @@ from src.config.config_mcad_parameters import (
     GEO_PARAMETERS_MIN_MAX_DICT,
 )
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
+from src.modules.data_management.json_types import JSONValue
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
-from modules.neuronal_networks.models.autoencoder_collection import (
-    AutoencoderCollection,
-)
-from modules.neuronal_networks.data.tensors import (
+from src.modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
 from src.modules.neuronal_networks.model_data_io.network_io import (
@@ -35,14 +33,13 @@ from src.modules.neuronal_networks.model_data_io.network_io import (
 from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
 )
+from src.modules.neuronal_networks.models.autoencoder_collection import (
+    AutoencoderCollection,
+)
 from src.modules.neuronal_networks.models.mlp import MLP
 from src.modules.neuronal_networks.models.surrogate import (
     SubSurrogateModel,
     SurrogateModel,
-)
-
-type JSONValue = (
-        str | int | float | bool | None | list[JSONValue] | dict[str, JSONValue]
 )
 
 logger = logging.getLogger(__name__)
@@ -100,14 +97,16 @@ class SurrogateCheckpointV2(TypedDict):
 
 
 def save_bundle(
-        path: Path,
-        model: SurrogateModel,
-        data: TrainValidationTestDataTensors,
-        metrics: dict[str, JSONValue],
-        seed: int,
-        autoencoders: AutoencoderCollection | None = None,
+    path: Path,
+    model: SurrogateModel,
+    data: TrainValidationTestDataTensors,
+    metrics: dict[str, JSONValue],
+    seed: int,
+    autoencoders: AutoencoderCollection | None = None,
+    *,
+    copy_tensors: bool = True,
 ) -> None:
-    if type(seed) is not int or not 0 <= seed < 2 ** 32:
+    if type(seed) is not int or not 0 <= seed < 2**32:
         raise ValueError("Invalid seed.")
 
     if len(model.submodels) != len(OUTPUT_NEURON_LIST):
@@ -135,14 +134,17 @@ def save_bundle(
     durations: list[float | None] = []
 
     for channel_name, part in zip(
-            OUTPUT_NEURON_LIST,
-            model.submodels,
-            strict=True,
+        OUTPUT_NEURON_LIST,
+        model.submodels,
+        strict=True,
     ):
         if part.mlp.num_input_neurons != len(MACHINE_DEFINITION):
             raise ValueError(f"Wrong MLP input size: {channel_name}")
 
-        mlp_checkpoint: MLPCheckpoint = pack_mlp(part.mlp)
+        mlp_checkpoint: MLPCheckpoint = pack_mlp(
+            part.mlp,
+            copy_tensors=copy_tensors,
+        )
         cnn_checkpoint: AutoencoderCheckpoint | None = None
 
         expected_mlp_output: tuple[int, ...] = output_dims
@@ -154,7 +156,10 @@ def save_bundle(
                 raise ValueError(f"Invalid CNN dimensions: {channel_name}")
 
             expected_mlp_output = (cnn.latent_dim,)
-            packed_cnn: AutoencoderCheckpoint = pack_autoencoder(cnn)
+            packed_cnn: AutoencoderCheckpoint = pack_autoencoder(
+                cnn,
+                copy_tensors=copy_tensors,
+            )
 
             if autoencoders is None:
                 raise ValueError("Missing CNN collection.")
@@ -164,10 +169,10 @@ def save_bundle(
             saved_state: dict[str, Tensor] = packed_cnn["state_dict"]
 
             if (
-                    cnn.features != reference_cnn.features
-                    or cnn.latent_dim != reference_cnn.latent_dim
-                    or cnn.kernel_size != reference_cnn.kernel_size
-                    or set(saved_state) != set(reference_state)
+                cnn.features != reference_cnn.features
+                or cnn.latent_dim != reference_cnn.latent_dim
+                or cnn.kernel_size != reference_cnn.kernel_size
+                or set(saved_state) != set(reference_state)
             ):
                 raise ValueError(
                     f"CNN differs from its source collection: {channel_name}"
@@ -175,8 +180,8 @@ def save_bundle(
 
             for name, value in saved_state.items():
                 if not torch.equal(
-                        value,
-                        reference_state[name].detach().cpu(),
+                    value,
+                    reference_state[name].detach().cpu(),
                 ):
                     raise ValueError(
                         f"CNN weights differ from their source: {channel_name}, {name}"
@@ -242,10 +247,10 @@ def save_bundle(
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.NamedTemporaryFile(
-            dir=output_path.parent,
-            prefix=".surrogate_",
-            suffix=".pt",
-            delete=False,
+        dir=output_path.parent,
+        prefix=".surrogate_",
+        suffix=".pt",
+        delete=False,
     ) as stream:
         temporary_path: Path = Path(stream.name)
 
@@ -263,7 +268,7 @@ def save_bundle(
 
 
 def _validate_surrogate_metadata(
-        checkpoint: SurrogateCheckpointV2,
+    checkpoint: SurrogateCheckpointV2,
 ) -> None:
     if checkpoint["feature_names"] != list(MACHINE_DEFINITION):
         raise ValueError(
@@ -285,9 +290,9 @@ def _validate_surrogate_metadata(
             raise TypeError(f"{name} must be a tensor.")
 
         if (
-                value.shape != (channel_count,)
-                or not value.is_floating_point()
-                or not bool(torch.isfinite(value).all().item())
+            value.shape != (channel_count,)
+            or not value.is_floating_point()
+            or not bool(torch.isfinite(value).all().item())
         ):
             raise ValueError(
                 f"{name} must contain one finite floating-point "
@@ -309,12 +314,12 @@ def _validate_surrogate_metadata(
         coordinates: object = axes[axis_name]
 
         if (
-                not isinstance(coordinates, list)
-                or not coordinates
-                or any(
-            isinstance(value, bool) or not isinstance(value, (int, float))
-            for value in coordinates
-        )
+            not isinstance(coordinates, list)
+            or not coordinates
+            or any(
+                isinstance(value, bool) or not isinstance(value, (int, float))
+                for value in coordinates
+            )
         ):
             raise ValueError(f"Invalid coordinates for axis: {axis_name}")
 
@@ -324,7 +329,7 @@ def _validate_surrogate_metadata(
         )
 
         if not bool(torch.isfinite(axis_values).all().item()) or not bool(
-                (axis_values[1:] > axis_values[:-1]).all().item()
+            (axis_values[1:] > axis_values[:-1]).all().item()
         ):
             raise ValueError(
                 f"Axis must be finite and strictly increasing: {axis_name}"
@@ -335,7 +340,7 @@ def _validate_surrogate_metadata(
     if checkpoint["output_dims"] != (*axis_sizes, 1):
         raise ValueError("Saved output dimensions do not match the map axes.")
 
-    if type(checkpoint["seed"]) is not int or not 0 <= checkpoint["seed"] < 2 ** 32:
+    if type(checkpoint["seed"]) is not int or not 0 <= checkpoint["seed"] < 2**32:
         raise ValueError("Invalid saved seed.")
 
     if not isinstance(checkpoint["metrics"], dict):
@@ -345,7 +350,7 @@ def _validate_surrogate_metadata(
 
 
 def load_bundle(
-        path: Path,
+    path: Path,
 ) -> tuple[SurrogateModel, SurrogateCheckpointV2]:
     """Restore a complete version-2 surrogate and its metadata."""
     raw: object = torch.load(
@@ -378,7 +383,7 @@ def load_bundle(
     raw_submodels: object = raw.get("submodels")
 
     if not isinstance(raw_submodels, list) or len(raw_submodels) != len(
-            OUTPUT_NEURON_LIST
+        OUTPUT_NEURON_LIST
     ):
         raise ValueError("Wrong number of saved channel models.")
 
@@ -387,9 +392,9 @@ def load_bundle(
     has_cnn: bool = False
 
     for channel_name, raw_part in zip(
-            OUTPUT_NEURON_LIST,
-            raw_submodels,
-            strict=True,
+        OUTPUT_NEURON_LIST,
+        raw_submodels,
+        strict=True,
     ):
         if not isinstance(raw_part, dict):
             raise TypeError(f"Invalid submodel entry: {channel_name}")
@@ -410,8 +415,8 @@ def load_bundle(
             loaded_cnn: Conv3dAutoencoder = unpack_autoencoder(raw_cnn)
 
             if (
-                    loaded_cnn.input_channels != 1
-                    or tuple(loaded_cnn.map_shape) != checkpoint["output_dims"][:-1]
+                loaded_cnn.input_channels != 1
+                or tuple(loaded_cnn.map_shape) != checkpoint["output_dims"][:-1]
             ):
                 raise ValueError(f"Invalid CNN dimensions: {channel_name}")
 
@@ -440,9 +445,9 @@ def load_bundle(
 
     if has_cnn:
         if (
-                not isinstance(provenance, dict)
-                or not isinstance(provenance.get("split_machine_ids"), dict)
-                or not isinstance(provenance.get("source_hashes"), dict)
+            not isinstance(provenance, dict)
+            or not isinstance(provenance.get("split_machine_ids"), dict)
+            or not isinstance(provenance.get("source_hashes"), dict)
         ):
             raise ValueError("Missing or invalid CNN training provenance.")
     elif provenance is not None:
@@ -466,10 +471,10 @@ def load_bundle(
                 "individual training durations are unknown."
             )
     elif saved_duration is None or not math.isclose(
-            saved_duration,
-            expected_duration,
-            rel_tol=1e-9,
-            abs_tol=1e-6,
+        saved_duration,
+        expected_duration,
+        rel_tol=1e-9,
+        abs_tol=1e-6,
     ):
         raise ValueError(
             "Total training duration differs from the individual durations."
@@ -488,9 +493,9 @@ def load_bundle(
 
 @torch.no_grad()
 def predict_raw_geometry(
-        model: SurrogateModel,
-        checkpoint: SurrogateCheckpointV2,
-        geometry: Tensor | Sequence[Sequence[float]],
+    model: SurrogateModel,
+    checkpoint: SurrogateCheckpointV2,
+    geometry: Tensor | Sequence[Sequence[float]],
 ) -> Tensor:
     values = torch.as_tensor(geometry, dtype=torch.float32).cpu().clone()
     names = checkpoint["feature_names"]
@@ -506,6 +511,6 @@ def predict_raw_geometry(
 
     normalized = model.get_prediction(values)
     physical = (
-            normalized * checkpoint["target_denominator"] + checkpoint["target_minimum"]
+        normalized * checkpoint["target_denominator"] + checkpoint["target_minimum"]
     )
     return physical

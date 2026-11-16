@@ -10,21 +10,21 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from src.config.config_logging import setup_main_logging
-from src.modules.data_managment.simulation_metadata import (
+from src.modules.data_management.simulation_metadata import (
     build_simulation_metadata,
 )
-from src.modules.simulation.distributed.task_execution import (
+from src.modules.simulation.distributed.server.run_lease import RunLease
+from src.modules.simulation.distributed.server.task_execution import (
     initialize_task_worker,
 )
-from src.modules.simulation.distributed.task_store import TaskStore
-from src.modules.simulation.distributed.worker_lock import (
+from src.modules.simulation.distributed.server.task_store import TaskStore
+from src.modules.simulation.distributed.server.worker_lock import (
     worker_database_lock,
 )
-from src.modules.simulation.distributed.worker_runtime import WorkerRuntime
-from src.modules.simulation.distributed.worker_server import (
+from src.modules.simulation.distributed.server.worker_runtime import WorkerRuntime
+from src.modules.simulation.distributed.server.worker_server import (
     create_worker_server,
 )
-from src.modules.simulation.distributed.run_lease import RunLease
 
 
 def main() -> None:
@@ -48,16 +48,13 @@ def main() -> None:
     token = os.environ.get("NN_AFM_WORKER_TOKEN", "")
 
     if len(token) < 32:
-        parser.error(
-            "Set NN_AFM_WORKER_TOKEN to at least 32 characters."
-        )
+        parser.error("Set NN_AFM_WORKER_TOKEN to at least 32 characters.")
 
     metadata = build_simulation_metadata()
     fingerprint = metadata["fingerprint"]
     database_path = args.database.resolve()
 
     with worker_database_lock(database_path):
-
         task_store = TaskStore(database_path)
 
         context = get_context("spawn")
@@ -73,9 +70,7 @@ def main() -> None:
                     interrupted,
                 )
 
-            with TemporaryDirectory(
-                    prefix="NN_AFM_worker_"
-            ) as directory:
+            with TemporaryDirectory(prefix="NN_AFM_worker_") as directory:
                 executor = ProcessPoolExecutor(
                     max_workers=args.workers,
                     mp_context=context,
@@ -98,16 +93,16 @@ def main() -> None:
 
                 try:
                     with create_worker_server(
-                            host=args.host,
-                            port=args.port,
-                            database_path=database_path,
-                            token=token,
-                            setup_fingerprint=fingerprint,
-                            on_tick=runtime.tick,
-                            runtime_status=runtime.status,
-                            cancel_run=runtime.cancel_run,
-                            renew_run=runtime.renew_run,
-                            register_task=runtime.register_task,
+                        host=args.host,
+                        port=args.port,
+                        database_path=database_path,
+                        token=token,
+                        setup_fingerprint=fingerprint,
+                        on_tick=runtime.tick,
+                        runtime_status=runtime.status,
+                        cancel_run=runtime.cancel_run,
+                        renew_run=runtime.renew_run,
+                        register_task=runtime.register_task,
                     ) as server:
                         print(
                             f"Worker listening on {args.host}:{args.port}; "

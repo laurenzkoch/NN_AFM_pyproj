@@ -47,14 +47,25 @@ def checked_training_duration(value: object) -> float | None:
     return duration
 
 
-def _copy_state(network: nn.Module) -> dict[str, Tensor]:
+def _cpu_state(
+    network: nn.Module,
+    *,
+    copy_tensors: bool,
+) -> dict[str, Tensor]:
     return {
-        name: value.detach().cpu().clone()
+        name: value.detach().to(
+            device="cpu",
+            copy=copy_tensors,
+        )
         for name, value in network.state_dict().items()
     }
 
 
-def pack_mlp(model: MLP) -> MLPCheckpoint:
+def pack_mlp(
+    model: MLP,
+    *,
+    copy_tensors: bool = True,
+) -> MLPCheckpoint:
     allowed_types: tuple[type[nn.Module], ...] = (
         nn.Sequential,
         nn.Linear,
@@ -74,12 +85,17 @@ def pack_mlp(model: MLP) -> MLPCheckpoint:
         "training_duration_seconds": checked_training_duration(
             model.training_duration_seconds
         ),
-        "state_dict": _copy_state(model),
+        "state_dict": _cpu_state(
+            model,
+            copy_tensors=copy_tensors,
+        ),
     }
 
 
 def pack_autoencoder(
-        model: Conv3dAutoencoder,
+    model: Conv3dAutoencoder,
+    *,
+    copy_tensors: bool = True,
 ) -> AutoencoderCheckpoint:
     allowed_types: tuple[type[nn.Module], ...] = (
         nn.Sequential,
@@ -103,7 +119,10 @@ def pack_autoencoder(
         "training_duration_seconds": checked_training_duration(
             model.training_duration_seconds
         ),
-        "state_dict": _copy_state(model),
+        "state_dict": _cpu_state(
+            model,
+            copy_tensors=copy_tensors,
+        ),
     }
 
 
@@ -115,10 +134,10 @@ def _positive_integer(value: object, name: str) -> int:
 
 
 def _integer_tuple(
-        value: object,
-        name: str,
-        *,
-        allow_empty: bool = False,
+    value: object,
+    name: str,
+    *,
+    allow_empty: bool = False,
 ) -> tuple[int, ...]:
     if not isinstance(value, (list, tuple)):
         raise TypeError(f"{name} must contain a list or tuple.")
@@ -130,8 +149,8 @@ def _integer_tuple(
 
 
 def _restore_state(
-        model: nn.Module,
-        value: object,
+    model: nn.Module,
+    value: object,
 ) -> None:
     if not isinstance(value, dict):
         raise TypeError("state_dict must contain a dictionary.")

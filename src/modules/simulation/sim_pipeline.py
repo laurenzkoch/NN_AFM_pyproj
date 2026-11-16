@@ -19,10 +19,10 @@ from src.config.config_paths import (
     PATH_MCAD_DATA,
     PATH_TEMP_FILES,
 )
-from src.modules.data_managment.simulation_metadata import (
+from src.modules.data_management.simulation_metadata import (
     build_simulation_metadata,
 )
-from src.modules.process.eduvpn import EDUVPNProcessor
+from src.modules.integrations.eduvpn import EDUVPNProcessor
 from src.modules.runtime.cancellation import CancellationToken
 from src.modules.runtime.contracts import PipelineUIFactory
 from src.modules.runtime.events import EventType, PipelineEvent
@@ -47,15 +47,15 @@ class SimulationJob:
 
 class SimulationSeries:
     def __init__(
-            self,
-            jobs: tuple[SimulationJob, ...],
-            gen_type: str,
-            num_workers: int,
-            progress_queue: ProcessQueue[PipelineEvent],
-            log_queue: ProcessQueue[logging.LogRecord],
-            cancellation: CancellationToken | None = None,
-            *,
-            executor_factory: Callable[[], SimulationExecutor] | None = None,
+        self,
+        jobs: tuple[SimulationJob, ...],
+        gen_type: str,
+        num_workers: int,
+        progress_queue: ProcessQueue[PipelineEvent],
+        log_queue: ProcessQueue[logging.LogRecord],
+        cancellation: CancellationToken | None = None,
+        *,
+        executor_factory: Callable[[], SimulationExecutor] | None = None,
     ) -> None:
         self.jobs: tuple[SimulationJob, ...] = jobs
         self.gen_type: str = gen_type
@@ -133,15 +133,15 @@ class SimulationSeries:
 
 class SimulationPipeline(MyPipeline):
     def __init__(
-            self,
-            design_combinations: Sequence[tuple[int, int]],
-            start_eduvpn: bool = True,
-            gen_type: str = "v1",
-            csv_paths: Sequence[str | Path] | None = None,
-            num_workers: int = 4,
-            ui_factory: PipelineUIFactory | None = None,
-            *,
-            executor_factory: Callable[[], SimulationExecutor] | None = None,
+        self,
+        design_combinations: Sequence[tuple[int, int]],
+        start_eduvpn: bool = True,
+        gen_type: str = "v1",
+        csv_paths: Sequence[str | Path] | None = None,
+        num_workers: int = 4,
+        ui_factory: PipelineUIFactory | None = None,
+        *,
+        executor_factory: Callable[[], SimulationExecutor] | None = None,
     ) -> None:
         combinations = self._validate_combinations(
             design_combinations,
@@ -168,8 +168,7 @@ class SimulationPipeline(MyPipeline):
             self.num_workers = num_workers
 
         logger.info(
-            "Simulation capacity configured: "
-            "mode=%s requested=%d effective=%d",
+            "Simulation capacity configured: mode=%s requested=%d effective=%d",
             "network" if executor_factory is not None else "local",
             num_workers,
             self.num_workers,
@@ -187,9 +186,7 @@ class SimulationPipeline(MyPipeline):
         self.copied_points: int = 0
 
         self.max_progress_steps = jobs[0].point_count
-        self._timing_total_steps = sum(
-            job.point_count for job in jobs
-        )
+        self._timing_total_steps = sum(job.point_count for job in jobs)
         self.overall_max_value = len(jobs)
         self.overall_value = 0
 
@@ -249,8 +246,8 @@ class SimulationPipeline(MyPipeline):
                 try:
                     self.eduvpn_processor.stop()
                 except (
-                        OSError,
-                        RuntimeError,
+                    OSError,
+                    RuntimeError,
                 ) as cleanup_error:
                     logger.warning(
                         "Could not stop eduVPN: %s",
@@ -261,9 +258,9 @@ class SimulationPipeline(MyPipeline):
 
     @staticmethod
     def _count_points(
-            num_base_designs: int,
-            num_lam_designs: int,
-            gen_type: str,
+        num_base_designs: int,
+        num_lam_designs: int,
+        gen_type: str,
     ) -> int:
         counts = (num_base_designs, num_lam_designs)
 
@@ -272,7 +269,7 @@ class SimulationPipeline(MyPipeline):
 
         match gen_type:
             case "v1":
-                designs = num_base_designs * num_lam_designs ** 3
+                designs = num_base_designs * num_lam_designs**3
             case "v2":
                 designs = num_base_designs * num_lam_designs
             case _:
@@ -282,10 +279,10 @@ class SimulationPipeline(MyPipeline):
 
     @staticmethod
     def _create_job_csv_path(
-            num_base_designs: int,
-            num_lam_designs: int,
-            gen_type: str,
-            run_id: str,
+        num_base_designs: int,
+        num_lam_designs: int,
+        gen_type: str,
+        run_id: str,
     ) -> Path:
         timestamp = datetime.now(ZoneInfo("Europe/Berlin")).strftime(
             "%d.%m.%Y_%H-%M-%S_%Z"
@@ -303,9 +300,9 @@ class SimulationPipeline(MyPipeline):
         return PATH_DATA_MCAD_RESULTS / filename
 
     def _validate_combinations(
-            self,
-            design_combinations: Sequence[tuple[int, int]],
-            gen_type: str,
+        self,
+        design_combinations: Sequence[tuple[int, int]],
+        gen_type: str,
     ) -> tuple[tuple[int, int], ...]:
         combinations = tuple(design_combinations)
 
@@ -324,11 +321,11 @@ class SimulationPipeline(MyPipeline):
         return combinations
 
     def _build_jobs(
-            self,
-            combinations: tuple[tuple[int, int], ...],
-            gen_type: str,
-            csv_paths: Sequence[str | Path] | None,
-            run_id: str,
+        self,
+        combinations: tuple[tuple[int, int], ...],
+        gen_type: str,
+        csv_paths: Sequence[str | Path] | None,
+        run_id: str,
     ) -> tuple[SimulationJob, ...]:
         if csv_paths is not None and len(csv_paths) != len(combinations):
             raise ValueError("Pro Kombination ist genau ein CSV-Pfad nötig.")
@@ -373,8 +370,8 @@ class SimulationPipeline(MyPipeline):
         return tuple(jobs)
 
     def _queue_adapter(
-            self,
-            event: PipelineEvent,
+        self,
+        event: PipelineEvent,
     ) -> tuple[int, str, bool]:
         finished = False
 
@@ -394,8 +391,8 @@ class SimulationPipeline(MyPipeline):
 
         elif event.event_type == EventType.SIMULATION_FINISHED:
             if (
-                    event.combination_index is None
-                    or not 1 <= event.combination_index <= len(self.jobs)
+                event.combination_index is None
+                or not 1 <= event.combination_index <= len(self.jobs)
             ):
                 raise ValueError("Invalid combination number.")
 
@@ -436,9 +433,9 @@ class SimulationPipeline(MyPipeline):
             self.status_text = event.text
             finished = True
         value = (
-                self.simulated_points
-                + self.dropped_points
-                + self.existing_points
-                + self.copied_points
+            self.simulated_points
+            + self.dropped_points
+            + self.existing_points
+            + self.copied_points
         )
         return value, self.status_text, finished

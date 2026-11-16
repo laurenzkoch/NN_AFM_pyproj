@@ -1,5 +1,6 @@
 """Composition and prediction of the channel-wise surrogate model."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 import torch
@@ -7,6 +8,9 @@ from torch import Tensor
 
 from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
+)
+from src.modules.neuronal_networks.models.channel_output import (
+    assemble_channels,
 )
 from src.modules.neuronal_networks.models.mlp import MLP
 
@@ -23,18 +27,17 @@ class SurrogateModel:
 
     @torch.no_grad()
     def get_prediction(self, geo_tensor: Tensor) -> Tensor:
-        map_predictions: list[Tensor] = []
+        def predictions() -> Iterator[Tensor]:
+            for sub_model in self.submodels:
+                prediction: Tensor = sub_model.mlp(geo_tensor)
 
-        for idx, sub_model in enumerate(self.submodels):
-            prediction = sub_model.mlp(geo_tensor)
+                if sub_model.cnn_autoencoder is not None:
+                    prediction = sub_model.cnn_autoencoder.decode(prediction)
 
-            if sub_model.cnn_autoencoder is not None:
-                assert isinstance(
-                    sub_model.cnn_autoencoder,
-                    Conv3dAutoencoder,
-                )
-                prediction = sub_model.cnn_autoencoder.decode(prediction)
+                yield prediction
+                del prediction
 
-            map_predictions.append(prediction)
-
-        return torch.cat(map_predictions, dim=-1)
+        return assemble_channels(
+            predictions(),
+            channel_count=len(self.submodels),
+        )

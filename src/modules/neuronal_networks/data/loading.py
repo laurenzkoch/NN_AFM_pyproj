@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-import math
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -15,29 +15,36 @@ from src.config.config_mcad_parameters import (
     AXIS_LIST,
     CSV_DECIMAL_PLACES,
     CSV_PARAMETERS,
-    GEO_PARAMETERS,
-    GEO_PARAMETERS_MIN_MAX_DICT,
 )
-from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
-from src.modules.data_managment.csv_io import import_data_from_csv
-from src.modules.data_managment.experiment_utils import (
+from src.modules.data_management.csv_io import import_data_from_csv
+from src.modules.data_management.grid_alignment import GridAligner
+from src.modules.data_management.hashing import (
     file_sha256,
+)
+from src.modules.data_management.map_grid import MapGrid
+from src.modules.geometry.feature_schema import MACHINE_DEFINITION
+from src.modules.neuronal_networks.data.features import prepare_features
+from src.modules.neuronal_networks.data.identity import (
     geometry_ids,
     require_disjoint_split_ids,
 )
-from src.modules.data_managment.grid_alignment import GridAligner
-from src.modules.data_managment.map_grid import MapGrid
-from src.modules.data_managment.simulation_metadata import (
-    is_compatible_metadata,
-    read_metadata,
+from src.modules.neuronal_networks.data.normalization import (
+    fit_map_scaling,
+    normalize_geometry_,
+    normalize_map_,
 )
-from src.modules.geometry.feature_schema import MACHINE_DEFINITION
-from src.modules.geometry.lambda_geometry import (
-    GEOMETRY_INPUT_COLUMNS,
-    LambdaValues,
-    lambdas_from_geometry,
+from src.modules.neuronal_networks.data.sources import (
+    normalize_filenames,
+    validate_source_metadata,
 )
-from modules.neuronal_networks.data.tensors import (
+from src.modules.neuronal_networks.data.splitting import (
+    split_training_validation_indices,
+)
+from src.modules.neuronal_networks.data.tensor_building import (
+    create_machine_tensors,
+    merge_machine_data,
+)
+from src.modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
     TrainValidationTestDataTensors,
 )
@@ -66,24 +73,33 @@ class DataLoader:
         )
 
     def load(
-            self, filename: str, test_filenames: tuple[str, ...] = ()
+        self,
+        filename: str,
+        test_filenames: tuple[str, ...] = (),
     ) -> TrainValidationTestDataTensors:
-        names = (filename, *test_filenames)
+        return self.load_many(
+            (filename,),
+            test_filenames,
+        )
 
-        if len(set(names)) != len(names):
-            raise ValueError("Each CSV source must be listed once")
+    def load_many(
+        self,
+        training_filenames: str | Sequence[str],
+        test_filenames: tuple[str, ...] = (),
+    ) -> TrainValidationTestDataTensors:
+        training_names = normalize_filenames(training_filenames)
 
-        for name in names:
-            if Path(name).name != name or Path(name).suffix.lower() != ".csv":
-                raise ValueError("Use CSV filenames without a directory")
+        test_names = normalize_filenames(
+            test_filenames,
+            allow_empty=True,
+        )
 
-        reference = read_metadata(self.training_directory / filename)
+        reference = validate_source_metadata(
+            self.training_directory,
+            (*training_names, *test_names),
+        )
 
-        if not is_compatible_metadata(reference, reference):
-            raise ValueError(f"Training metadata needs explicit migration: {filename}")
-
-        grid = MapGrid.from_payload(reference["payload"].get("map_grid"))
-        self._set_grid(grid)
+        self._set_grid(MapGrid.from_payload(reference["payload"].get("map_grid")))
 
         precision = reference["payload"].get("float_decimal_places")
 
@@ -91,97 +107,172 @@ class DataLoader:
             raise ValueError("Invalid metadata float_decimal_places.")
 
         self.csv_decimal_places = precision
+
         aligner = GridAligner(
             map_axes=self.map_axes,
             csv_decimal_places=self.csv_decimal_places,
         )
 
-        for name in test_filenames:
-            candidate = read_metadata(self.training_directory / name)
-
-            if not is_compatible_metadata(candidate, reference):
-                raise ValueError(f"Incompatible optimization source metadata: {name}")
-
-        records = []
-        source_hashes = {}
-        for name in names:
-            if Path(name).name != name or Path(name).suffix.lower() != ".csv":
-                raise ValueError("Use CSV filenames without a directory")
-            _file_path = self.training_directory / name
-            source_hashes[name] = file_sha256(_file_path)
-            _dataframe: pd.DataFrame = import_data_from_csv(_file_path)
-            self._test_columns(_dataframe)
-            _dataframe = _dataframe[CSV_PARAMETERS].copy()
-            _dataframe = self._recalculate_data(_dataframe)
-
-            _dataframe = aligner.align_speed_grid(_dataframe)
-            _dataframe = aligner.align_current_density_grid(_dataframe)
-
-            _dataframe = self._clean_data(_dataframe, name)
-            if _dataframe.empty:
-                raise ValueError(f"No complete reference-grid maps: {name}")
-            _machines_groups = self._identify_machines_in_csv(_dataframe)
-            _machines = self._create_tensors(
-                machine_groups=_machines_groups,
-                map_indices=self.map_indices,
-                num_machines=len(_machines_groups),
-            )
-            ids = geometry_ids(_machines.geometry_tensor)
-            _machines.geometry_tensor = self._normalize_geo_tensor(
-                _machines.geometry_tensor
-            )
-            records.append((_machines, ids))
-
-        main, main_ids = records[0]
-        train_idx, val_idx = self._split_indices(
-            main.geometry_tensor.shape[0], test_split=0.2
+        main, main_ids, source_hashes = self._load_group(
+            training_names,
+            aligner,
         )
+
+        if main is None:
+            raise ValueError("No training data was loaded.")
+
+        train_idx, val_idx = split_training_validation_indices(
+            main.geometry_tensor.shape[0],
+            validation_fraction=0.2,
+        )
+
         train = MachineDataTensor(
-            main.geometry_tensor[train_idx], main.map_tensor[train_idx]
+            main.geometry_tensor[train_idx],
+            main.map_tensor[train_idx],
         )
+
         validation = MachineDataTensor(
-            main.geometry_tensor[val_idx], main.map_tensor[val_idx]
+            main.geometry_tensor[val_idx],
+            main.map_tensor[val_idx],
         )
-        test = (
-            self._fusion_validationdata([record[0] for record in records[1:]])
-            if len(records) > 1
-            else None
+
+        train_ids = tuple(main_ids[int(index)] for index in train_idx)
+
+        validation_ids = tuple(main_ids[int(index)] for index in val_idx)
+
+        del main, main_ids
+
+        test, test_ids, test_hashes = self._load_group(
+            test_names,
+            aligner,
         )
+
+        source_hashes.update(test_hashes)
 
         split_ids = {
-            "train": tuple(main_ids[int(i)] for i in train_idx),
-            "validation": tuple(main_ids[int(i)] for i in val_idx),
-            "test": tuple(key for _, ids in records[1:] for key in ids),
+            "train": train_ids,
+            "validation": validation_ids,
+            "test": test_ids,
         }
-        require_disjoint_split_ids(split_ids)
-        if len(split_ids["test"]) != len(set(split_ids["test"])):
-            raise ValueError("Duplicate machines between external test sources")
 
-        minimum, maximum = self._calc_min_max(train.map_tensor)
-        denominator = (maximum - minimum).clamp_min(1e-8)
+        require_disjoint_split_ids(split_ids)
+
+        minimum, denominator = fit_map_scaling(train.map_tensor)
+
         for split in (train, validation, test):
             if split is not None:
-                split.map_tensor = (split.map_tensor - minimum) / denominator
+                normalize_map_(
+                    split.map_tensor,
+                    minimum,
+                    denominator,
+                )
+
+        logger.info(
+            "Datasets loaded: "
+            "training_files=%d test_files=%d "
+            "training_machines=%d "
+            "validation_machines=%d "
+            "test_machines=%d",
+            len(training_names),
+            len(test_names),
+            len(train_ids),
+            len(validation_ids),
+            len(test_ids),
+        )
+
         return TrainValidationTestDataTensors(
             train=train,
             validation=validation,
             test=test,
             map_axes={name: axis.copy() for name, axis in self.map_axes.items()},
-            target_minimum=minimum.detach().cpu().clone(),
-            target_denominator=denominator.detach().cpu().clone(),
+            target_minimum=(minimum.detach().cpu().clone()),
+            target_denominator=(denominator.detach().cpu().clone()),
             split_machine_ids=split_ids,
             source_hashes=source_hashes,
         )
 
+    def _load_group(
+        self,
+        filenames: tuple[str, ...],
+        aligner: GridAligner,
+    ) -> tuple[
+        MachineDataTensor | None,
+        tuple[str, ...],
+        dict[str, str],
+    ]:
+        if not filenames:
+            return None, (), {}
+
+        sources: list[MachineDataTensor] = []
+        identities: list[str] = []
+        seen: set[str] = set()
+        hashes: dict[str, str] = {}
+
+        for name in filenames:
+            machines, ids, source_hash = self._load_source(
+                name,
+                aligner,
+            )
+
+            if len(ids) != len(set(ids)) or seen.intersection(ids):
+                raise ValueError(f"Duplicate machines in dataset group: {name}")
+
+            seen.update(ids)
+            identities.extend(ids)
+            sources.append(machines)
+            hashes[name] = source_hash
+
+            del machines
+
+        merged = merge_machine_data(sources)
+        sources.clear()
+
+        return (
+            merged,
+            tuple(identities),
+            hashes,
+        )
+
+    def _load_source(
+        self,
+        name: str,
+        aligner: GridAligner,
+    ) -> tuple[MachineDataTensor, tuple[str, ...], str]:
+        path: Path = self.training_directory / name
+        source_hash: str = file_sha256(path)
+
+        frame: pd.DataFrame = import_data_from_csv(path)
+        self._test_columns(frame)
+
+        frame = frame[CSV_PARAMETERS].copy()
+        frame = prepare_features(frame)
+        frame = aligner.align_speed_grid(frame)
+        frame = aligner.align_current_density_grid(frame)
+        frame = self._clean_data(frame, name)
+
+        if frame.empty:
+            raise ValueError(f"No complete reference-grid maps: {name}")
+
+        groups: DataFrameGroupBy = self._identify_machines_in_csv(frame)
+        machines: MachineDataTensor = create_machine_tensors(
+            machine_groups=groups,
+            map_indices=self.map_indices,
+        )
+
+        ids: tuple[str, ...] = geometry_ids(machines.geometry_tensor)
+        machines.geometry_tensor = normalize_geometry_(machines.geometry_tensor)
+
+        return machines, ids, source_hash
+
     @staticmethod
     def check_split_overlap(
-            train_geometry: torch.Tensor,
-            validation_geometry: torch.Tensor,
-            test_geometry: torch.Tensor,
+        train_geometry: torch.Tensor,
+        validation_geometry: torch.Tensor,
+        test_geometry: torch.Tensor,
     ) -> None:
 
         def machine_keys(
-                geometry: Tensor,
+            geometry: Tensor,
         ) -> set[tuple[float, ...]]:
             return {
                 tuple(float(value) for value in row)
@@ -211,104 +302,6 @@ class DataLoader:
             raise ValueError(f"Missing CSV columns: {missing}")
 
     @staticmethod
-    def _add_lambda_columns(df: pd.DataFrame) -> pd.DataFrame:
-        columns: list[str] = LambdaValues.columns()
-
-        lambda_values: NDArray[np.float64] = np.empty(
-            (len(df), len(columns)),
-            dtype=np.float64,
-        )
-
-        groups = df.groupby(
-            list(GEOMETRY_INPUT_COLUMNS),
-            sort=False,
-            dropna=False,
-        )
-
-        for geometry_key, positions in groups.indices.items():
-            if not isinstance(geometry_key, tuple):
-                raise TypeError("Expected a tuple as geometry grouping key.")
-
-            if len(geometry_key) != len(GEOMETRY_INPUT_COLUMNS):
-                raise ValueError("Unexpected geometry grouping key length.")
-
-            geometry: dict[str, float] = {
-                name: float(value)
-                for name, value in zip(
-                    GEOMETRY_INPUT_COLUMNS,
-                    geometry_key,
-                    strict=True,
-                )
-            }
-
-            lambdas: LambdaValues = lambdas_from_geometry(geometry)
-            lambda_values[positions, :] = lambdas.to_array()
-
-        df[columns] = lambda_values
-        return df
-
-    @staticmethod
-    def _recalculate_data(df: pd.DataFrame) -> pd.DataFrame:
-        raw_values: NDArray[np.float64] = df[CSV_PARAMETERS].to_numpy(dtype=np.float64)
-
-        if not bool(np.isfinite(raw_values).all()):
-            raise ValueError("Source data contains NaN or infinite values.")
-
-        # Validate geometry and calculate lambda columns centrally.
-        df = DataLoader._add_lambda_columns(df)
-
-        for column in ("PeakCurrent", "RMSCurrentDensity"):
-            if bool((df[column] <= 0).any()):
-                raise ValueError(f"'{column}' must be strictly positive.")
-
-        conductor_area = df["PeakCurrent"] / (np.sqrt(2) * df["RMSCurrentDensity"])
-
-        positive_reference_columns = (
-            "DCBusVoltage",
-            "ReferenceSpeedRPM",
-            "ReferenceKeFundamental",
-            "ReferencePeakBackEMFPhase",
-            "BaseSpeedRPM",
-        )
-
-        for column in positive_reference_columns:
-            if bool((df[column] <= 0).any()):
-                raise ValueError(f"'{column}' must be strictly positive.")
-
-        if bool((df["ShaftSpeed"] < 0).any()):
-            raise ValueError("'ShaftSpeed' must not be negative.")
-
-        expected_base_speed = (
-                df["DCBusVoltage"] / df["ReferenceKeFundamental"] * 60.0 / math.tau
-        )
-
-        if not np.allclose(
-                df["BaseSpeedRPM"],
-                expected_base_speed,
-                rtol=1e-8,
-                atol=1e-8,
-        ):
-            raise ValueError(
-                "BaseSpeedRPM is inconsistent with voltage and reference Ke."
-            )
-
-        df[AXIS_LIST[0]] = df["ShaftSpeed"] / df["BaseSpeedRPM"]
-
-        if not np.allclose(
-                df[AXIS_LIST[0]],
-                df["ShaftSpeedNorm"],
-                rtol=1e-8,
-                atol=1e-9,
-        ):
-            raise ValueError(
-                "Stored normalized speed disagrees with reconstructed speed."
-            )
-        df[AXIS_LIST[1]] = df["RMSPhaseCurrent_Q"] / conductor_area
-        df[AXIS_LIST[2]] = df["RMSPhaseCurrent_D"] / conductor_area
-
-        return df
-
-    @staticmethod
     def _identify_machines_in_csv(df: pd.DataFrame) -> DataFrameGroupBy:
         _machines = df.groupby(MACHINE_DEFINITION, sort=False)
         return _machines
@@ -334,120 +327,3 @@ class DataLoader:
                     len(extra),
                 )
         return df.drop(remove)
-
-    @staticmethod
-    def _create_tensors(
-            machine_groups: DataFrameGroupBy,
-            map_indices: dict[str, dict[float, int]],
-            num_machines: int,
-    ) -> MachineDataTensor:
-        def _get_map_coordinates(
-                _row: pd.Series, idx_dict: dict[str, dict[float, int]]
-        ) -> tuple[int, ...]:
-            coordinates = tuple[int, ...](
-                idx_dict[axe_label][_row[axe_label]] for axe_label in AXIS_LIST
-            )
-            return coordinates
-
-        _machine_geometry_array = np.full(
-            (
-                num_machines,
-                len(MACHINE_DEFINITION),
-            ),
-            np.nan,
-            dtype=np.float32,
-        )
-        _map_array = np.full(
-            (
-                num_machines,
-                *(len(map_indices[name]) for name in AXIS_LIST),
-                len(OUTPUT_NEURON_LIST),
-            ),
-            np.nan,
-            dtype=np.float32,
-        )
-        for idx_machine, (geometry_tuple, map_df) in enumerate(machine_groups):
-            _machine_geometry_array[idx_machine, ...] = geometry_tuple
-
-            for _idx, row in map_df.iterrows():
-                _map_array[
-                    idx_machine,
-                    *_get_map_coordinates(row, map_indices),
-                    :,
-                ] = row[OUTPUT_NEURON_LIST].to_numpy(dtype=np.float32)
-
-        nan_indices = np.argwhere(np.isnan(_map_array))
-        num_nan = nan_indices.shape[0]
-        if num_nan > 0:
-            raise ValueError(
-                f"Map tensor contains {num_nan} NaN values\n"
-                "Index order (zero-based): "
-                f"(machine,  {', '.join(AXIS_LIST)}, channel)\n"
-                f"NaN indices: {nan_indices.tolist()}"
-            )
-
-        machines: MachineDataTensor = MachineDataTensor(
-            geometry_tensor=torch.tensor(_machine_geometry_array, dtype=torch.float32),
-            map_tensor=torch.tensor(_map_array, dtype=torch.float32),
-        )
-
-        return machines
-
-    @staticmethod
-    def _normalize_geo_tensor(geometry: Tensor) -> Tensor:
-        for _idx, column_name in enumerate(GEO_PARAMETERS):
-            x_min, x_max = GEO_PARAMETERS_MIN_MAX_DICT[column_name]
-            denom = max(x_max - x_min, 1e-8)
-            geometry[..., _idx] = (geometry[..., _idx] - x_min) / denom
-        return geometry
-
-    @staticmethod
-    def _calc_min_max(tensor: Tensor) -> tuple[Tensor, Tensor]:
-        x_min = tensor.amin(dim=(0, 1, 2, 3))
-        x_max = tensor.amax(dim=(0, 1, 2, 3))
-        return x_min, x_max
-
-    @staticmethod
-    def _normalize_map_tensor(_map: Tensor, x_min_max: tuple[Tensor, Tensor]) -> Tensor:
-        x_min, x_max = x_min_max
-        denom = torch.clamp(x_max - x_min, min=1e-8)
-        map_norm = (_map - x_min) / denom
-        return map_norm
-
-    @staticmethod
-    def _split_indices(
-            num_machines: int,
-            test_split: float,
-    ) -> tuple[Tensor, Tensor]:
-        if num_machines < 5:
-            raise ValueError(
-                f"At least 5 complete machines required, got {num_machines}"
-            )
-
-        num_test = int(num_machines * test_split)
-        num_training = num_machines - num_test
-
-        generator = torch.Generator().manual_seed(42)
-
-        indices = torch.randperm(num_machines, generator=generator)
-
-        train_indices: Tensor = indices[:num_training]
-        validation_indices: Tensor = indices[num_training:]
-
-        return train_indices, validation_indices
-
-    @staticmethod
-    def _fusion_validationdata(machines: list[MachineDataTensor]) -> MachineDataTensor:
-        _geomtry = torch.cat(
-            [machines[i].geometry_tensor for i in range(len(machines))],
-            dim=0,
-        )
-        _maps = torch.cat(
-            [machines[i].map_tensor for i in range(len(machines))],
-            dim=0,
-        )
-        machinedata = MachineDataTensor(
-            geometry_tensor=_geomtry,
-            map_tensor=_maps,
-        )
-        return machinedata

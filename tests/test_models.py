@@ -11,29 +11,33 @@ from src.config.config_mcad_parameters import (
     MAP_SIZE,
 )
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
-from src.modules.data_managment.experiment_utils import file_sha256
+from src.modules.data_management.hashing import file_sha256
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
-from modules.neuronal_networks.data.tensors import (
+from src.modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
     TrainValidationTestDataTensors,
 )
-from src.modules.neuronal_networks.model_data_io.evaluation_io import (
+from src.modules.neuronal_networks.evaluation.export import (
     EvaluationBundle,
     save_evaluation,
+)
+from src.modules.neuronal_networks.evaluation.prediction import (
+    evaluate_surrogate,
 )
 from src.modules.neuronal_networks.model_data_io.model_io import (
     load_bundle,
     predict_raw_geometry,
     save_bundle,
 )
-from modules.neuronal_networks.training.trainer import NNTrainer
 from src.modules.neuronal_networks.models.mlp import MLP
-from src.modules.neuronal_networks.surrogate_model import (
+from src.modules.neuronal_networks.models.surrogate import (
     SubSurrogateModel,
     SurrogateModel,
+)
+from src.modules.neuronal_networks.training.surrogate import (
     SurrogateModelTrainer,
 )
-from src.modules.neuronal_networks.testing import evaluate_surrogate
+from src.modules.neuronal_networks.training.trainer import NNTrainer
 
 
 def make_model() -> SurrogateModel:
@@ -46,7 +50,7 @@ def make_model() -> SurrogateModel:
     )
 
 
-def test_all_seven_submodels_survive_bundle_roundtrip(
+def test_all_configured_submodels_survive_bundle_roundtrip(
     tmp_path: Path, tensor_data: TrainValidationTestDataTensors
 ) -> None:
     model = make_model()
@@ -59,7 +63,7 @@ def test_all_seven_submodels_survive_bundle_roundtrip(
         seed=42,
     )
     loaded, checkpoint = load_bundle(path)
-    assert len(loaded.submodels) == 7
+    assert len(loaded.submodels) == len(OUTPUT_NEURON_LIST)
     assert checkpoint["metrics"] == {"test": True}
     assert checkpoint["source_hashes"] == tensor_data.source_hashes
     assert checkpoint["split_machine_ids"] == tensor_data.split_machine_ids
@@ -122,7 +126,11 @@ def test_raw_prediction_does_not_modify_input(
         values[:, checkpoint["feature_names"].index(name)] = (minimum + maximum) / 2
     original = values.clone()
     prediction = predict_raw_geometry(model, checkpoint, values)
-    assert prediction.shape == (2, *MAP_SIZE, 7)
+    assert prediction.shape == (
+        2,
+        *MAP_SIZE,
+        len(OUTPUT_NEURON_LIST),
+    )
     assert torch.isfinite(prediction).all()
     torch.testing.assert_close(values, original)
 

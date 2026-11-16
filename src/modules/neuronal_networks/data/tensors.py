@@ -4,8 +4,9 @@ from dataclasses import dataclass
 
 import numpy as np
 import torch
-from torch import Tensor
 from numpy.typing import NDArray
+from torch import Tensor
+
 
 @dataclass
 class MachineDataTensor:
@@ -26,22 +27,22 @@ class MachineDataTensor:
             raise ValueError("Expected a five-dimensional map tensor.")
 
         if (
-                self.geometry_tensor.ndim != 2
-                or self.geometry_tensor.shape[0] != self.map_tensor.shape[0]
+            self.geometry_tensor.ndim != 2
+            or self.geometry_tensor.shape[0] != self.map_tensor.shape[0]
         ):
             raise ValueError(
                 "Geometry and map tensors must describe the same machines."
             )
 
         if (
-                type(channel_index) is not int
-                or not 0 <= channel_index < self.map_tensor.shape[-1]
+            type(channel_index) is not int
+            or not 0 <= channel_index < self.map_tensor.shape[-1]
         ):
             raise ValueError("Output channel index is out of range.")
 
         return MachineDataTensor(
             geometry_tensor=self.geometry_tensor.detach().clone(),
-            map_tensor=self.map_tensor[..., channel_index: channel_index + 1]
+            map_tensor=self.map_tensor[..., channel_index : channel_index + 1]
             .detach()
             .clone(),
         )

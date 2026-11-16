@@ -6,11 +6,11 @@ import torch.nn as nn
 
 class MLP(nn.Module):
     def __init__(
-            self,
-            num_input_neurons: int,
-            output_dims: tuple[int, ...],
-            hidden_layer_neurons: tuple[int, ...],
-            activation: type[nn.Module] = nn.ReLU,
+        self,
+        num_input_neurons: int,
+        output_dims: tuple[int, ...],
+        hidden_layer_neurons: tuple[int, ...],
+        activation: type[nn.Module] = nn.ReLU,
     ) -> None:
         super().__init__()
 

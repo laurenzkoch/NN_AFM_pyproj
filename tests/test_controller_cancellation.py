@@ -1,11 +1,11 @@
 import pytest
 
-from src.modules.simulation.distributed.worker_client import (
+from src.modules.simulation.distributed.client.worker_client import (
     WorkerClient,
     WorkerClientError,
     WorkerConnectionError,
 )
-from src.modules.simulation.distributed.worker_pool import WorkerPool
+from src.modules.simulation.distributed.client.worker_pool import WorkerPool
 
 RUN_ID = "a" * 32
 FINGERPRINT = "b" * 64

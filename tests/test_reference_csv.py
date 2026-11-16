@@ -7,12 +7,14 @@ from src.config.config_mcad_parameters import (
     AXIS_LIST,
     CSV_PARAMETERS,
 )
-from src.modules.data_managment.csv_io import (
+from src.modules.data_management.csv_io import (
     create_csv_file,
     import_data_from_csv,
     write_row_in_csv,
 )
-from modules.neuronal_networks.data.loading import DataLoader
+from src.modules.neuronal_networks.data.features import (
+    prepare_features,
+)
 from tests.conftest import make_frame
 
 
@@ -28,7 +30,7 @@ def test_csv_roundtrip_reconstructs_normalized_axes(
         write_row_in_csv(csv_path, row)
 
     imported = import_data_from_csv(csv_path)
-    reconstructed = DataLoader._recalculate_data(imported)
+    reconstructed = prepare_features(imported)
 
     assert reconstructed.columns.is_unique
     assert len(reconstructed) == len(original)
@@ -58,7 +60,7 @@ def test_csv_roundtrip_reconstructs_normalized_axes(
 
 def test_each_machine_uses_its_own_base_speed() -> None:
     frame = make_frame(machine_count=2)
-    reconstructed = DataLoader._recalculate_data(frame)
+    reconstructed = prepare_features(frame)
 
     first = reconstructed[reconstructed["Stator_Bore"] == 70.0]
     second = reconstructed[reconstructed["Stator_Bore"] == 71.0]
@@ -93,10 +95,12 @@ def test_inconsistent_reference_data_is_rejected(
     column: str,
 ) -> None:
     frame = make_frame(machine_count=1)
-    frame.loc[0, column] *= 2.0
+    original_value: float = frame[column].to_numpy(dtype=np.float64)[0].item()
+
+    frame.loc[0, column] = original_value * 2.0
 
     with pytest.raises(ValueError):
-        DataLoader._recalculate_data(frame)
+        prepare_features(frame)
 
 
 @pytest.mark.parametrize(
@@ -121,4 +125,4 @@ def test_nonfinite_reference_data_is_rejected(
     frame.loc[0, column] = value
 
     with pytest.raises(ValueError):
-        DataLoader._recalculate_data(frame)
+        prepare_features(frame)

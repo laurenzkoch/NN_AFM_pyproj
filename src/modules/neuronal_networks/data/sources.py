@@ -1,11 +1,14 @@
-"""Select optimization sources matching the training metadata."""
+"""Select training and independent test CSV sources from one directory."""
 
 import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
-from src.modules.data_managment.experiment_utils import file_sha256
-from src.modules.data_managment.map_grid import MapGrid
-from src.modules.data_managment.simulation_metadata import (
+from src.modules.data_management.hashing import file_sha256
+from src.modules.data_management.map_grid import MapGrid
+from src.modules.data_management.simulation_metadata import (
+    SimulationMetadata,
     is_compatible_metadata,
     read_metadata,
 )
@@ -13,80 +16,153 @@ from src.modules.data_managment.simulation_metadata import (
 logger = logging.getLogger(__name__)
 
 
-def discover_test_sources(
-        directory: Path,
-        training_filename: str,
-        *,
-        excluded_source_hash: str | None = None,
+@dataclass(frozen=True, slots=True)
+class DatasetSources:
+    training: tuple[str, ...]
+    test: tuple[str, ...]
+
+
+def normalize_filenames(
+    filenames: str | Sequence[str],
+    *,
+    allow_empty: bool = False,
 ) -> tuple[str, ...]:
-    if (
-            Path(training_filename).name != training_filename
-            or Path(training_filename).suffix.lower() != ".csv"
-    ):
-        raise ValueError("Use CSV filenames without a directory.")
+    names: tuple[str, ...] = (
+        (filenames,) if isinstance(filenames, str) else tuple(filenames)
+    )
 
-    training_path = directory / training_filename
+    if not names and not allow_empty:
+        raise ValueError("At least one training CSV must be specified.")
 
-    if not training_path.is_file():
-        raise FileNotFoundError(training_path)
+    for name in names:
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or "/" in name
+            or "\\" in name
+            or Path(name).suffix.lower() != ".csv"
+        ):
+            raise ValueError("Use CSV filenames without a directory.")
 
-    reference = read_metadata(training_path)
+    if len({name.casefold() for name in names}) != len(names):
+        raise ValueError("Each CSV source must be listed once.")
 
-    if not is_compatible_metadata(reference, reference):
+    return names
+
+
+def _read_source_metadata(
+    path: Path,
+) -> SimulationMetadata:
+    try:
+        return read_metadata(path)
+
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+    ) as error:
         raise ValueError(
-            f"Training metadata needs explicit migration: {training_filename}"
+            f"Invalid dataset source metadata: {path.name}: {error}"
+        ) from error
+
+
+def validate_source_metadata(
+    directory: Path,
+    filenames: tuple[str, ...],
+) -> SimulationMetadata:
+    names = normalize_filenames(filenames)
+
+    for name in names:
+        path = directory / name
+
+        if not path.is_file():
+            raise FileNotFoundError(path)
+
+    reference = _read_source_metadata(directory / names[0])
+
+    if not is_compatible_metadata(
+        reference,
+        reference,
+    ):
+        raise ValueError(f"Training metadata needs explicit migration: {names[0]}")
+
+    for name in names[1:]:
+        candidate = _read_source_metadata(directory / name)
+
+        if not is_compatible_metadata(
+            candidate,
+            reference,
+        ):
+            raise ValueError(f"Incompatible dataset source metadata: {name}")
+
+    return reference
+
+
+def select_dataset_sources(
+    directory: Path,
+    training_filenames: str | Sequence[str],
+) -> DatasetSources:
+    if not directory.is_dir():
+        raise NotADirectoryError(directory)
+
+    training = normalize_filenames(training_filenames)
+
+    training_paths = {(directory / name).resolve() for name in training}
+
+    if len(training_paths) != len(training):
+        raise ValueError("Training CSV sources must identify distinct files.")
+
+    test: tuple[str, ...] = tuple(
+        path.name
+        for path in sorted(
+            directory.iterdir(),
+            key=lambda path: path.name.casefold(),
         )
+        if path.is_file()
+        and path.suffix.lower() == ".csv"
+        and path.resolve() not in training_paths
+    )
+
+    reference = validate_source_metadata(
+        directory,
+        (*training, *test),
+    )
 
     grid = MapGrid.from_payload(reference["payload"].get("map_grid"))
 
     logger.info(
-        "Training source grid: csv=%s map_grid=%r",
-        training_filename,
+        "Dataset sources selected: training=%s test=%s map_grid=%r",
+        training,
+        test,
         grid.to_payload(),
     )
 
-    selected: list[str] = []
+    return DatasetSources(
+        training=training,
+        test=test,
+    )
 
-    for path in sorted(directory.iterdir()):
-        if (
-                not path.is_file()
-                or path.suffix.lower() != ".csv"
-                or path.resolve() == training_path.resolve()
-        ):
-            continue
 
-        try:
-            candidate = read_metadata(path)
+def discover_test_sources(
+    directory: Path,
+    training_filename: str,
+    *,
+    excluded_source_hash: str | None = None,
+) -> tuple[str, ...]:
+    """Compatibility entry point for callers selecting one training CSV."""
+    selected = select_dataset_sources(
+        directory,
+        training_filename,
+    )
 
-            if not is_compatible_metadata(
-                    candidate,
-                    reference,
-            ):
-                logger.warning(
-                    "Excluded optimization source: csv=%s reason=incompatible_metadata",
-                    path.name,
+    if excluded_source_hash is not None:
+        for name in selected.test:
+            if file_sha256(directory / name) == excluded_source_hash:
+                raise ValueError(
+                    "A CNN pretraining source would be used "
+                    "as independent test data: "
+                    f"{name}. Include it in the training selection."
                 )
-                continue
 
-        except (OSError, ValueError) as exc:
-            logger.warning(
-                "Excluded optimization source: "
-                "csv=%s reason=invalid_metadata detail=%s",
-                path.name,
-                exc,
-            )
-            continue
-
-        if (
-                excluded_source_hash is not None
-                and file_sha256(path) == excluded_source_hash
-        ):
-            logger.info(
-                "Excluded CNN training source from independent tests: %s",
-                path.name,
-            )
-            continue
-
-        selected.append(path.name)
-
-    return tuple(selected)
+    return selected.test

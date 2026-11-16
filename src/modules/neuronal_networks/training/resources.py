@@ -1,6 +1,6 @@
 """Release transient trainer references after a training run."""
 
-from modules.neuronal_networks.training.trainer import NNTrainer
+from src.modules.neuronal_networks.training.trainer import NNTrainer
 
 
 def release_training_resources(trainer: NNTrainer) -> None:

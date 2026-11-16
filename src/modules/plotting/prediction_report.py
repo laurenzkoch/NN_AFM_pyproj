@@ -15,16 +15,18 @@ from matplotlib.table import Table
 from matplotlib.table import table as create_table
 from matplotlib.transforms import Bbox
 
-from src.modules.data_managment.experiment_utils import file_sha256
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
+from src.modules.data_management.hashing import file_sha256
+from src.modules.data_management.json_types import JSONValue
+from src.modules.neuronal_networks.evaluation.export import EvaluationBundle
 from src.modules.neuronal_networks.model_data_io.autoencoder_io import (
     AutoencoderCollectionCheckpoint,
-    load_autoencoders,
 )
-from src.modules.neuronal_networks.model_data_io.evaluation_io import EvaluationBundle
+from src.modules.neuronal_networks.model_data_io.checkpoint_metadata import (
+    read_checkpoint_metadata,
+)
 from src.modules.neuronal_networks.model_data_io.model_io import (
-    JSONValue,
     SurrogateCheckpointV2,
-    load_bundle,
 )
 from src.modules.neuronal_networks.model_data_io.model_paths import (
     resolve_model_directory,
@@ -48,7 +50,7 @@ logger = logging.getLogger(__name__)
 
 
 def _load_report_data(
-        model_folder: str | Path,
+    model_folder: str | Path,
 ) -> tuple[Path, EvaluationBundle]:
     model_directory: Path = resolve_model_directory(model_folder)
     evaluation_path: Path = model_directory / "evaluation.pt"
@@ -65,8 +67,8 @@ def _load_report_data(
         ),
     )
 
-    if len(evaluation["channel_names"]) != 7:
-        raise ValueError("The report requires exactly seven output channels.")
+    if evaluation["channel_names"] != list(OUTPUT_NEURON_LIST):
+        raise ValueError("Evaluation channels differ from the configured NN outputs.")
 
     for split_name in ("train", "validation"):
         if split_name not in evaluation["splits"]:
@@ -78,17 +80,17 @@ def _load_report_data(
 
 
 def _load_report_checkpoint(
-        model_folder: str | Path,
-        evaluation: EvaluationBundle,
+    model_folder: str | Path,
+    evaluation: EvaluationBundle,
 ) -> ReportCheckpoint:
-    """Load the complete model belonging to the saved evaluation."""
+    """Read metadata of the model belonging to the saved evaluation."""
     model_directory: Path = resolve_model_directory(model_folder)
     model_filename: str = evaluation["model_filename"]
 
     if (
-            not model_filename
-            or model_filename in {".", ".."}
-            or Path(model_filename).name != model_filename
+        not model_filename
+        or model_filename in {".", ".."}
+        or Path(model_filename).name != model_filename
     ):
         raise ValueError("Invalid model filename in evaluation data.")
 
@@ -100,31 +102,72 @@ def _load_report_checkpoint(
     if file_sha256(model_path) != evaluation["model_sha256"]:
         raise ValueError("The model file does not match the saved evaluation.")
 
-    if evaluation["evaluation_kind"] == "reconstruction":
-        _, cnn_checkpoint = load_autoencoders(model_path)
-        return cnn_checkpoint
+    kind: str = evaluation["evaluation_kind"]
 
-    if evaluation["evaluation_kind"] == "prediction":
-        _, surrogate_checkpoint = load_bundle(model_path)
-        return surrogate_checkpoint
+    if kind == "reconstruction":
+        required_fields: set[str] = set(AutoencoderCollectionCheckpoint.__annotations__)
+        expected_type: str = "autoencoder_collection"
+        expected_version: int = 1
+        entries_key: str = "autoencoders"
 
-    raise ValueError("Unsupported evaluation kind.")
+    elif kind == "prediction":
+        required_fields = set(SurrogateCheckpointV2.__annotations__)
+        expected_type = "surrogate_model"
+        expected_version = 2
+        entries_key = "submodels"
+
+    else:
+        raise ValueError("Unsupported evaluation kind.")
+
+    raw: dict[str, object] = read_checkpoint_metadata(model_path)
+
+    missing_fields: set[str] = required_fields.difference(raw)
+
+    if missing_fields:
+        raise ValueError(f"Missing checkpoint fields: {sorted(missing_fields)}")
+
+    if (
+        raw.get("model_type") != expected_type
+        or raw.get("format_version") != expected_version
+    ):
+        raise ValueError("Checkpoint format differs from the evaluation kind.")
+
+    if raw.get("channel_names") != evaluation["channel_names"]:
+        raise ValueError("Checkpoint and evaluation channels differ.")
+
+    entries: object = raw.get(entries_key)
+
+    if not isinstance(entries, list) or len(entries) != len(
+        evaluation["channel_names"]
+    ):
+        raise ValueError("Wrong number of checkpoint channel entries.")
+
+    return cast(ReportCheckpoint, raw)
 
 
 def _create_report_page(
-        evaluation: EvaluationBundle,
-        model_name: str,
+    evaluation: EvaluationBundle,
+    model_name: str,
 ) -> tuple[Figure, tuple[SubplotSpec, ...], Axes]:
-    """Create one A4 landscape page with summary and seven plot areas."""
+    """Create an A4 landscape page for all configured output channels."""
+    channel_count: int = len(evaluation["channel_names"])
+
+    if channel_count < 1:
+        raise ValueError("The report requires at least one output channel.")
+
+    plot_columns: int = 3
+    plot_rows: int = math.ceil(channel_count / plot_columns)
     fig: Figure = plt.figure(
         figsize=(297 / 25.4, 210 / 25.4),
         layout="constrained",
     )
-
     grid = fig.add_gridspec(
-        nrows=3,
-        ncols=4,
-        height_ratios=(0.65, 2.5, 2.5),
+        nrows=1 + plot_rows,
+        ncols=plot_columns + 1,
+        height_ratios=(
+            0.65,
+            *(2.5 for _ in range(plot_rows)),
+        ),
         hspace=0.12,
         wspace=0.12,
     )
@@ -166,7 +209,11 @@ def _create_report_page(
     summary_table: Table = create_table(
         ax=summary_ax,
         cellText=summary_rows,
-        colLabels=["Datensatz", "Maschinen", "R² mean · sieben Kanäle"],
+        colLabels=[
+            "Datensatz",
+            "Maschinen",
+            f"R² mean · {channel_count} Kanäle",
+        ],
         colWidths=[0.28, 0.22, 0.50],
         cellLoc="center",
         colLoc="center",
@@ -185,18 +232,22 @@ def _create_report_page(
             cell.get_text().set_fontweight("bold")
 
     panel_specs: tuple[SubplotSpec, ...] = tuple(
-        grid[1 + index // 4, index % 4] for index in range(7)
+        grid[
+            1 + index // plot_columns,
+            index % plot_columns,
+        ]
+        for index in range(channel_count)
     )
 
-    legend_ax: Axes = fig.add_subplot(grid[2, 3])
+    legend_ax: Axes = fig.add_subplot(grid[1:, plot_columns])
     legend_ax.set_axis_off()
 
     return fig, panel_specs, legend_ax
 
 
 def _channel_architecture_text(
-        checkpoint: ReportCheckpoint,
-        channel_index: int,
+    checkpoint: ReportCheckpoint,
+    channel_index: int,
 ) -> str:
     """Describe the networks belonging to one output channel."""
     lines: list[str] = []
@@ -232,11 +283,11 @@ def _channel_architecture_text(
 
 
 def _draw_report_panel(
-        fig: Figure,
-        panel_spec: SubplotSpec,
-        evaluation: EvaluationBundle,
-        channel_index: int,
-        checkpoint: ReportCheckpoint,
+    fig: Figure,
+    panel_spec: SubplotSpec,
+    evaluation: EvaluationBundle,
+    channel_index: int,
+    checkpoint: ReportCheckpoint,
 ) -> Axes:
     """Arrange a shared prediction plot and its channel metrics."""
     channel_name: str = evaluation["channel_names"][channel_index]
@@ -331,8 +382,8 @@ def _format_training_duration(value: float | None) -> str:
 
 
 def _training_settings_lines(
-        label: str,
-        settings: JSONValue,
+    label: str,
+    settings: JSONValue,
 ) -> list[str]:
     """Describe training settings compactly using two lines."""
     if settings is None:
@@ -353,7 +404,7 @@ def _training_settings_lines(
 
 
 def _build_model_information(
-        checkpoint: ReportCheckpoint,
+    checkpoint: ReportCheckpoint,
 ) -> str:
     """Describe training settings and the summed network training time."""
     lines: list[str]
@@ -427,7 +478,7 @@ def _build_model_information(
 
 @mpl.rc_context(rc={**PREDICTION_STYLE, "savefig.bbox": None})
 def create_prediction_report(model_folder: str | Path) -> Path:
-    """Save a single-page PDF report containing all seven output channels."""
+    """Save a single-page PDF report containing all configured output channels."""
     findfont(
         FontProperties(family="Arial"),
         fallback_to_default=False,

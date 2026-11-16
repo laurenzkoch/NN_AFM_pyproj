@@ -5,8 +5,8 @@ from src.config.config_mcad_parameters import (
     AXIS_LIST,
     CSV_DECIMAL_PLACES,
 )
-from src.modules.data_managment.grid_alignment import GridAligner
-from src.modules.data_managment.map_grid import MapGrid
+from src.modules.data_management.grid_alignment import GridAligner
+from src.modules.data_management.map_grid import MapGrid
 
 
 def make_aligner() -> GridAligner:

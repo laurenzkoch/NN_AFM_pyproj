@@ -1,28 +1,30 @@
 from src.config.simulation_settings import SimulationSettings
 from src.modules.application.simulation_run import run_simulation
 
+DESIGN_COMBINATIONS: tuple[tuple[int, int], ...] = (
+    # (1, 1)
+    # (1, 10),
+    # (1, 20),
+    (1, 30),
+    (1, 40),
+    (1, 50),
+    # (1, 60),
+    # (1, 70),
+    # (1, 80),
+    # (1, 90),
+    # (1, 100),
+    # (1, 200),
+    # (1, 300),
+    # (100, 1),
+    # (200, 1),
+    # (300, 1),
+    # (100, 100),
+    # (200, 200),
+    # (300, 300),
+)
+
 SETTINGS: SimulationSettings = SimulationSettings(
-    design_combinations=(
-        # (1, 1)
-        # (1, 10),
-        # (1, 20),
-        (1, 30),
-        (1, 40),
-        (1, 50),
-        # (1, 60),
-        # (1, 70),
-        # (1, 80),
-        # (1, 90),
-        # (1, 100),
-        # (1, 200),
-        # (1, 300),
-        # (100, 1),
-        # (200, 1),
-        # (300, 1),
-        # (100, 100),
-        # (200, 200),
-        # (300, 300),
-    ),
+    design_combinations=DESIGN_COMBINATIONS,
     worker_urls=(
         "http://127.0.0.1:8001",
         "http://10.152.132.71:8000",

@@ -137,7 +137,7 @@ vollständigen Original-CSVs samt Simulationsparametern und Herkunft.
 ### Feldschema von `evaluation.pt`
 
 Die Typen `EvaluationBundle` und `EvaluationSplit` sowie der Export liegen in
-[evaluation_io.py](../src/modules/neuronal_networks/model_data_io/evaluation_io.py).
+[evaluation_io.py](../src/modules/neuronal_networks/evaluation/export.py).
 `save_evaluation(model_path, model, data) -> Path` schreibt immer `evaluation.pt`
 neben die bereits vorhandene Modelldatei. Eine gleichnamige Auswertung wird ersetzt;
 die Modelldatei selbst darf deshalb nicht `evaluation.pt` heißen.

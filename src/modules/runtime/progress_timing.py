@@ -7,15 +7,13 @@ from time import monotonic
 
 class ProgressTiming:
     def __init__(
-            self,
-            total_units: int,
-            *,
-            clock: Callable[[], float] = monotonic,
+        self,
+        total_units: int,
+        *,
+        clock: Callable[[], float] = monotonic,
     ) -> None:
         if type(total_units) is not int or total_units < 1:
-            raise ValueError(
-                "total_units must be a positive integer."
-            )
+            raise ValueError("total_units must be a positive integer.")
 
         self.total_units = total_units
         self.completed_units = 0
@@ -26,20 +24,16 @@ class ProgressTiming:
         self._stopped_at: float | None = None
 
     def advance(
-            self,
-            increment: int,
-            *,
-            credited: bool = False,
+        self,
+        increment: int,
+        *,
+        credited: bool = False,
     ) -> None:
         if type(increment) is not int or increment < 0:
-            raise ValueError(
-                "increment must be a non-negative integer."
-            )
+            raise ValueError("increment must be a non-negative integer.")
 
         if self.completed_units + increment > self.total_units:
-            raise ValueError(
-                "Progress exceeds the configured total."
-            )
+            raise ValueError("Progress exceeds the configured total.")
 
         self.completed_units += increment
 
@@ -48,11 +42,7 @@ class ProgressTiming:
 
     @property
     def elapsed_seconds(self) -> float:
-        now = (
-            self._clock()
-            if self._stopped_at is None
-            else self._stopped_at
-        )
+        now = self._clock() if self._stopped_at is None else self._stopped_at
         return max(0.0, now - self._started_at)
 
     @property
@@ -65,11 +55,7 @@ class ProgressTiming:
         if self.measured_units == 0:
             return None
 
-        return (
-                self.elapsed_seconds
-                * remaining
-                / self.measured_units
-        )
+        return self.elapsed_seconds * remaining / self.measured_units
 
     def stop(self) -> None:
         if self._stopped_at is None:
@@ -81,9 +67,7 @@ def format_duration(seconds: float | None) -> str:
         return "—"
 
     if not math.isfinite(seconds) or seconds < 0:
-        raise ValueError(
-            "Duration must be finite and non-negative."
-        )
+        raise ValueError("Duration must be finite and non-negative.")
 
     whole_seconds = math.ceil(seconds)
     hours, remainder = divmod(whole_seconds, 3600)

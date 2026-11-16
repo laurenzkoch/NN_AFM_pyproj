@@ -1,49 +1,54 @@
 import argparse
 import json
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TypedDict
 
 import optuna
-import torch
-from collections.abc import Sequence
+
 from src.config.config_logging import configure_application_logging
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.config.config_paths import PATH_TRAINING_DATA
-from modules.neuronal_networks.data.sources import (
-    discover_test_sources,
+from src.config.optimization_settings import OptimizationSettings
+from src.modules.data_management.json_types import JSONValue
+from src.modules.neuronal_networks.data.sources import (
+    DatasetSources,
+    normalize_filenames,
+    select_dataset_sources,
 )
-from modules.neuronal_networks.models.autoencoder_collection import (
-    AutoencoderCollection,
+from src.modules.neuronal_networks.data.tensors import (
+    TrainValidationTestDataTensors,
+)
+from src.modules.neuronal_networks.evaluation.export import (
+    save_evaluation,
+)
+from src.modules.neuronal_networks.evaluation.prediction import (
+    evaluate_surrogate,
 )
 from src.modules.neuronal_networks.model_data_io.autoencoder_io import (
-    AutoencoderCollectionCheckpoint,
     load_autoencoders,
     save_autoencoders,
 )
-from src.modules.neuronal_networks.model_data_io.evaluation_io import (
-    save_evaluation,
-)
 from src.modules.neuronal_networks.model_data_io.model_io import (
-    JSONValue,
-    load_bundle,
     save_bundle,
 )
 from src.modules.neuronal_networks.model_data_io.model_paths import (
     make_model_path,
 )
+from src.modules.neuronal_networks.model_data_io.raw_model_export import (
+    save_raw_model,
+)
+from src.modules.neuronal_networks.models.autoencoder_collection import (
+    AutoencoderCollection,
+)
+from src.modules.neuronal_networks.models.surrogate import SurrogateModel
 from src.modules.neuronal_networks.optimization.optimization_pipline import (
     OptimizationPipline,
 )
 from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkSearchSpace,
     NetworkType,
-)
-from src.modules.neuronal_networks.models.surrogate import SurrogateModel
-from src.modules.neuronal_networks.testing import evaluate_surrogate
-from src.config.optimization_settings import OptimizationSettings
-from modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
 )
 from src.modules.runtime.cancellation import PipelineCancelledError
 
@@ -54,7 +59,7 @@ class OptimizationArguments(argparse.Namespace):
     max_layer: int
     max_neuron: int
     unit_step: int
-    csv: str
+    csv: list[str] | None
     seed: int
     trials: int
     worker_timeout: float | None
@@ -72,7 +77,7 @@ class TrainingConfig(TypedDict):
 
 
 def _search_metrics(
-        pipeline: OptimizationPipline,
+    pipeline: OptimizationPipline,
 ) -> list[JSONValue]:
     entries: list[JSONValue] = []
     for result in pipeline.optimization_results:
@@ -101,8 +106,7 @@ def _parse_resume_study(value: str) -> tuple[str, str]:
         )
 
     if len(study_name) != 64 or any(
-            character not in "0123456789abcdef"
-            for character in study_name
+        character not in "0123456789abcdef" for character in study_name
     ):
         raise argparse.ArgumentTypeError(
             "STUDY_HASH must be a 64-character lowercase hash."
@@ -112,8 +116,8 @@ def _parse_resume_study(value: str) -> tuple[str, str]:
 
 
 def run_optimization(
-        settings: OptimizationSettings,
-        argv: Sequence[str] | None = None,
+    settings: OptimizationSettings,
+    argv: Sequence[str] | None = None,
 ) -> None:
     parser = argparse.ArgumentParser()
 
@@ -134,7 +138,11 @@ def run_optimization(
     )
     parser.add_argument(
         "--csv",
-        default=settings.training_csv,
+        nargs="+",
+        action="extend",
+        default=None,
+        metavar="FILE.csv",
+        help=("Training CSV filenames; repeat --csv or provide several names."),
     )
     parser.add_argument(
         "--seed",
@@ -172,31 +180,25 @@ def run_optimization(
         action="append",
         default=None,
         metavar="CHANNEL=STUDY_HASH",
-        help=(
-            "Resume an existing study; "
-            "repeat for additional channels."
-        ),
+        help=("Resume an existing study; repeat for additional channels."),
     )
 
     args = OptimizationArguments()
     parser.parse_args(argv, namespace=args)
 
-    if not args.csv.strip():
-        parser.error(
-            "Set training_csv in SETTINGS or pass --csv."
+    try:
+        training_filenames: tuple[str, ...] = normalize_filenames(
+            settings.training_csvs if args.csv is None else args.csv
         )
+
+    except ValueError as error:
+        parser.error(str(error))
 
     if args.workers < 1:
         parser.error("--workers must be positive.")
 
-    if (
-            args.network_type == "CNN"
-            and args.autoencoders is not None
-    ):
-        parser.error(
-            "--autoencoders can only be combined "
-            "with --network-type MLP."
-        )
+    if args.network_type == "CNN" and args.autoencoders is not None:
+        parser.error("--autoencoders can only be combined with --network-type MLP.")
 
     resume_studies: dict[str, str] = {}
 
@@ -208,17 +210,12 @@ def run_optimization(
 
     for channel, study_name in resume_entries:
         try:
-            channel, study_name = _parse_resume_study(
-                f"{channel}={study_name}"
-            )
+            channel, study_name = _parse_resume_study(f"{channel}={study_name}")
         except argparse.ArgumentTypeError as error:
             parser.error(str(error))
 
         if channel in resume_studies:
-            parser.error(
-                "--resume-study specified twice "
-                f"for channel {channel}."
-            )
+            parser.error(f"--resume-study specified twice for channel {channel}.")
 
         resume_studies[channel] = study_name
 
@@ -228,32 +225,30 @@ def run_optimization(
     optuna.logging.enable_propagation()
 
     autoencoders: AutoencoderCollection | None = None
-    cnn_checkpoint: AutoencoderCollectionCheckpoint | None = None
-    cnn_training_source_hash: str | None = None
+    cnn_training_config: JSONValue = None
+    cnn_seed: int | None = None
 
     if args.autoencoders is not None:
         loaded_collection, loaded_checkpoint = load_autoencoders(args.autoencoders)
 
-        training_source: JSONValue = loaded_checkpoint["metrics"].get("training_csv")
-
-        if not isinstance(training_source, str):
-            raise ValueError("The CNN collection does not identify its training CSV.")
-
-        cnn_training_source_hash = loaded_collection.source_hashes.get(training_source)
-
-        if cnn_training_source_hash is None:
-            raise ValueError("The CNN training CSV has no saved source hash.")
-
         autoencoders = loaded_collection
-        cnn_checkpoint = loaded_checkpoint
+        cnn_training_config = loaded_checkpoint["metrics"].get("training_config")
+        cnn_seed = loaded_checkpoint["seed"]
 
-    test_filenames: tuple[str, ...] = discover_test_sources(
+        del loaded_checkpoint, loaded_collection
+
+    selected_sources: DatasetSources = select_dataset_sources(
         directory=PATH_TRAINING_DATA,
-        training_filename=args.csv,
-        excluded_source_hash=cnn_training_source_hash,
+        training_filenames=training_filenames,
     )
 
-    logger.info("Training/validation source: %s", args.csv)
+    test_filenames: tuple[str, ...] = selected_sources.test
+
+    logger.info(
+        "Training/validation sources (%d): %s",
+        len(selected_sources.training),
+        ", ".join(selected_sources.training),
+    )
     logger.info("Optimization type: %s", args.network_type)
     logger.info(
         "Automatically selected test sources (%d): %s",
@@ -278,8 +273,9 @@ def run_optimization(
     )
 
     from src.modules.gui.userinterface import MyUserInterface
+
     pipeline: OptimizationPipline = OptimizationPipline(
-        csv_file=args.csv,
+        training_filenames=selected_sources.training,
         network_type=args.network_type,
         search_space=search_space,
         test_filenames=test_filenames,
@@ -294,16 +290,15 @@ def run_optimization(
     )
 
     try:
-        trained: SurrogateModel | AutoencoderCollection = (
-            pipeline.start()
-        )
+        trained: SurrogateModel | AutoencoderCollection = pipeline.start()
     except PipelineCancelledError:
         return
 
     data: TrainValidationTestDataTensors = pipeline.data
 
     metrics: dict[str, JSONValue] = {
-        "training_csv": args.csv,
+        "training_csvs": [name for name in selected_sources.training],
+        "test_csvs": [name for name in selected_sources.test],
         "search_trials": _search_metrics(pipeline),
         "training_config": {
             "learning_rate": training["learning_rate"],
@@ -314,7 +309,6 @@ def run_optimization(
     }
 
     model_path: Path
-    restored: SurrogateModel | AutoencoderCollection
     if isinstance(trained, AutoencoderCollection):
         model_path = make_model_path("AutoencoderCollections")
 
@@ -323,28 +317,9 @@ def run_optimization(
             collection=trained,
             metrics=metrics,
             seed=args.seed,
+            copy_tensors=False,
         )
 
-        restored_collection, _ = load_autoencoders(model_path)
-
-        with torch.no_grad():
-            for channel_index, (original_cnn, restored_cnn) in enumerate(
-                    zip(
-                        trained.autoencoders,
-                        restored_collection.autoencoders,
-                        strict=True,
-                    )
-            ):
-                reference_map: torch.Tensor = data.validation.map_tensor[
-                    ..., channel_index: channel_index + 1
-                ]
-
-                torch.testing.assert_close(
-                    original_cnn(reference_map),
-                    restored_cnn(reference_map),
-                )
-
-        restored = restored_collection
     else:
         model_path = make_model_path(
             "Reference_model" if autoencoders is None else "Combi_model"
@@ -365,11 +340,9 @@ def run_optimization(
             else None
         )
 
-        if cnn_checkpoint is not None:
-            metrics["autoencoder_training_config"] = cnn_checkpoint["metrics"].get(
-                "training_config"
-            )
-            metrics["autoencoder_seed"] = cnn_checkpoint["seed"]
+        if cnn_seed is not None:
+            metrics["autoencoder_training_config"] = cnn_training_config
+            metrics["autoencoder_seed"] = cnn_seed
 
         save_bundle(
             path=model_path,
@@ -378,22 +351,24 @@ def run_optimization(
             metrics=metrics,
             seed=args.seed,
             autoencoders=autoencoders,
+            copy_tensors=False,
         )
 
-        restored_model, _ = load_bundle(model_path)
-
-        torch.testing.assert_close(
-            trained.get_prediction(data.validation.geometry_tensor),
-            restored_model.get_prediction(data.validation.geometry_tensor),
-        )
-
-        restored = restored_model
+    save_raw_model(
+        path=model_path.with_name("RawModel.json"),
+        model=trained,
+        data=data,
+        autoencoders=autoencoders,
+        seed=(cnn_seed if cnn_seed is not None else args.seed),
+    )
 
     evaluation_path: Path = save_evaluation(
         model_path=model_path,
-        model=restored,
+        model=trained,
         data=data,
     )
+
+    del trained, data, pipeline, autoencoders
 
     from src.modules.plotting.prediction_report import (
         create_prediction_report,

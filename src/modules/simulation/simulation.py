@@ -18,7 +18,7 @@ from numpy.typing import NDArray
 
 from src.config.config_mcad_parameters import DEFAULT_VALUES
 from src.config.config_paths import PATH_DATA_MCAD_RESULTS
-from src.modules.data_managment.simulation_metadata import (
+from src.modules.data_management.simulation_metadata import (
     build_simulation_metadata,
 )
 from src.modules.domain.reference_run import ReferenceRunResult
@@ -26,34 +26,34 @@ from src.modules.runtime.cancellation import CancellationToken
 from src.modules.runtime.events import EventType, PipelineEvent
 from src.modules.simulation.execution.contracts import SimulationExecutor
 from src.modules.simulation.execution.lifecycle import managed_executor
-from src.modules.simulation.execution.contracts import SimulationExecutor
+from src.modules.simulation.operating_points import (
+    generate_operating_points,
+)
 from src.modules.simulation.results.result_cache import ResultCache
+from src.modules.simulation.results.result_processing import store_load_result
+from src.modules.simulation.results.result_reuse import reuse_known_result
 from src.modules.simulation.simulation_types import (
     OperatingPoint,
     PendingRequest,
 )
-from src.modules.simulation.operating_points import (
-    generate_operating_points,
-)
-from src.modules.simulation.results.result_processing import store_load_result
-from src.modules.simulation.results.result_reuse import reuse_known_result
 
 logger = logging.getLogger(__name__)
 
+
 class MCADSimulation:
     def __init__(
-            self,
-            geometry_generator: Generator[dict[str, float]],
-            operating_map: NDArray[np.float64],
-            progress_queue: ProcessQueue[PipelineEvent],
-            log_queue: ProcessQueue[logging.LogRecord],
-            csv_path: Path,
-            num_workers: int,
-            temp_root: Path | None = None,
-            cancellation: CancellationToken | None = None,
-            *,
-            executor_factory: Callable[[], SimulationExecutor] | None = None,
-            cache_directory: Path | None = None,
+        self,
+        geometry_generator: Generator[dict[str, float]],
+        operating_map: NDArray[np.float64],
+        progress_queue: ProcessQueue[PipelineEvent],
+        log_queue: ProcessQueue[logging.LogRecord],
+        csv_path: Path,
+        num_workers: int,
+        temp_root: Path | None = None,
+        cancellation: CancellationToken | None = None,
+        *,
+        executor_factory: Callable[[], SimulationExecutor] | None = None,
+        cache_directory: Path | None = None,
     ) -> None:
 
         if type(num_workers) is not int or num_workers < 1:
@@ -66,9 +66,9 @@ class MCADSimulation:
         )
 
         if (
-                validated_map.ndim != 2
-                or validated_map.shape[1] != 3
-                or validated_map.shape[0] == 0
+            validated_map.ndim != 2
+            or validated_map.shape[1] != 3
+            or validated_map.shape[0] == 0
         ):
             raise ValueError(
                 "operating_map must have shape (N, 3) with N greater than zero."
@@ -100,9 +100,7 @@ class MCADSimulation:
             csv_path=self.csv_path,
             expected_metadata=self.expected_metadata,
             cache_directory=(
-                PATH_DATA_MCAD_RESULTS
-                if cache_directory is None
-                else cache_directory
+                PATH_DATA_MCAD_RESULTS if cache_directory is None else cache_directory
             ),
             cancellation=self.cancellation,
         )
@@ -116,9 +114,7 @@ class MCADSimulation:
         dc_bus_voltage_v: float = float(DEFAULT_VALUES["DCBusVoltage"])
 
         if not math.isfinite(dc_bus_voltage_v) or dc_bus_voltage_v <= 0:
-            raise ValueError(
-                "DCBusVoltage must be finite and positive."
-            )
+            raise ValueError("DCBusVoltage must be finite and positive.")
 
         self._run_geometries(
             self.geometry_generator,
@@ -142,9 +138,9 @@ class MCADSimulation:
         )
 
     def _run_geometries(
-            self,
-            geometries: Iterable[dict[str, float]],
-            dc_bus_voltage_v: float,
+        self,
+        geometries: Iterable[dict[str, float]],
+        dc_bus_voltage_v: float,
     ) -> None:
         self.cancellation.raise_if_requested()
 
@@ -160,12 +156,12 @@ class MCADSimulation:
         )
 
         with managed_executor(
-                self._create_executor,
-                log_context=run_context,
+            self._create_executor,
+            log_context=run_context,
         ) as executor:
             for geometry_count, geometry in enumerate(
-                    geometries,
-                    start=1,
+                geometries,
+                start=1,
             ):
                 self.cancellation.raise_if_requested()
 
@@ -173,16 +169,13 @@ class MCADSimulation:
                     executor,
                     geometry,
                     dc_bus_voltage_v,
-                    log_context=(
-                        f"{run_context} geometry={uuid4().hex[:12]}"
-                    ),
+                    log_context=(f"{run_context} geometry={uuid4().hex[:12]}"),
                 )
 
             self.cancellation.raise_if_requested()
 
         logger.info(
-            "Simulation stream completed: "
-            "%s geometries=%d elapsed_s=%.3f",
+            "Simulation stream completed: %s geometries=%d elapsed_s=%.3f",
             run_context,
             geometry_count,
             perf_counter() - started,
@@ -198,9 +191,7 @@ class MCADSimulation:
     ) -> None:
         self.cancellation.raise_if_requested()
 
-        reference_context: str = (
-            f"{log_context} task={uuid4().hex[:12]}"
-        )
+        reference_context: str = f"{log_context} task={uuid4().hex[:12]}"
 
         logger.debug(
             "Geometry parameters: %s parameters=%r",
@@ -239,9 +230,7 @@ class MCADSimulation:
             self._report_progress("dropped", dropped_points)
             return
 
-        base_speed_rpm: float = reference.calculate_base_speed_rpm(
-            dc_bus_voltage_v
-        )
+        base_speed_rpm: float = reference.calculate_base_speed_rpm(dc_bus_voltage_v)
 
         logger.info(
             "Reference completed: "
@@ -268,8 +257,8 @@ class MCADSimulation:
         self._run_load_points(executor, operating_points)
 
     def _wait_for_reference(
-            self,
-            future: Future[ReferenceRunResult | None],
+        self,
+        future: Future[ReferenceRunResult | None],
     ) -> ReferenceRunResult | None:
         while True:
             self.cancellation.raise_if_requested()
@@ -286,9 +275,9 @@ class MCADSimulation:
                 return future.result()
 
     def _run_load_points(
-            self,
-            executor: SimulationExecutor,
-            batch: Iterable[OperatingPoint],
+        self,
+        executor: SimulationExecutor,
+        batch: Iterable[OperatingPoint],
     ) -> None:
         self.cancellation.raise_if_requested()
 
@@ -297,10 +286,7 @@ class MCADSimulation:
         for operating_point in batch:
             self.cancellation.raise_if_requested()
 
-            if any(
-                    request.future.done()
-                    for request in requests
-            ):
+            if any(request.future.done() for request in requests):
                 self._collect_results(
                     requests,
                     wait_for_all=False,
@@ -322,10 +308,10 @@ class MCADSimulation:
         self.cancellation.raise_if_requested()
 
     def _submit_operating_point(
-            self,
-            executor: SimulationExecutor,
-            operating_point: OperatingPoint,
-            requests: list[PendingRequest],
+        self,
+        executor: SimulationExecutor,
+        operating_point: OperatingPoint,
+        requests: list[PendingRequest],
     ) -> None:
         self.cancellation.raise_if_requested()
 
@@ -355,12 +341,12 @@ class MCADSimulation:
                 request
                 for request in requests
                 if request.schema == schema
-                   and np.allclose(
-                request.point,
-                point,
-                rtol=1e-10,
-                atol=1e-9,
-            )
+                and np.allclose(
+                    request.point,
+                    point,
+                    rtol=1e-10,
+                    atol=1e-9,
+                )
             ),
             None,
         )
@@ -369,8 +355,7 @@ class MCADSimulation:
             duplicate.count += 1
 
             logger.debug(
-                "Combining duplicate request: "
-                "%s original_task=%s count=%d",
+                "Combining duplicate request: %s original_task=%s count=%d",
                 operating_point.log_context,
                 duplicate.log_context,
                 duplicate.count,
@@ -403,10 +388,10 @@ class MCADSimulation:
         )
 
     def _collect_results(
-            self,
-            requests: list[PendingRequest],
-            *,
-            wait_for_all: bool = True,
+        self,
+        requests: list[PendingRequest],
+        *,
+        wait_for_all: bool = True,
     ) -> None:
         pending: dict[
             Future[tuple[list[float] | None, bool]],
@@ -448,9 +433,9 @@ class MCADSimulation:
                 return
 
     def _report_progress(
-            self,
-            outcome: str,
-            increment: int = 1,
+        self,
+        outcome: str,
+        increment: int = 1,
     ) -> None:
         self.progress_queue.put(
             PipelineEvent(

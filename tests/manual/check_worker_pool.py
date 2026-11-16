@@ -5,18 +5,18 @@ import os
 
 from src.config.config_logging import configure_application_logging
 from src.config.config_mcad_parameters import REFERENCE_SPEED_RPM
-from src.modules.data_managment.simulation_metadata import (
+from src.modules.data_management.simulation_metadata import (
     build_simulation_metadata,
 )
 from src.modules.runtime.cancellation import CancellationToken
-from src.modules.simulation.distributed.network_executor import (
+from src.modules.simulation.distributed.client.network_executor import (
     NetworkSimulationExecutor,
 )
-from src.modules.simulation.distributed.run_session import (
+from src.modules.simulation.distributed.client.run_session import (
     NetworkRunSession,
 )
-from src.modules.simulation.distributed.worker_client import WorkerClient
-from src.modules.simulation.distributed.worker_pool import WorkerPool
+from src.modules.simulation.distributed.client.worker_client import WorkerClient
+from src.modules.simulation.distributed.client.worker_pool import WorkerPool
 
 
 def main() -> None:
@@ -39,10 +39,10 @@ def main() -> None:
         print(f"Configured simulation slots: {pool.capacity}", flush=True)
 
         with NetworkRunSession(
-                clients,
-                executor.run_id,
-                on_failure=cancellation.request,
-                is_cancelled=cancellation.is_requested,
+            clients,
+            executor.run_id,
+            on_failure=cancellation.request,
+            is_cancelled=cancellation.is_requested,
         ) as session:
             future = executor.submit_reference(
                 {"ShaftSpeed": REFERENCE_SPEED_RPM},

@@ -4,6 +4,7 @@ import logging
 import random
 from multiprocessing.queues import Queue as ProcessQueue
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 import optuna
@@ -12,10 +13,9 @@ from optuna.storages import JournalStorage
 
 from src.config.config_logging import setup_worker_logging
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
-from modules.neuronal_networks.data.tensors import (
+from src.modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
-from modules.neuronal_networks.training.trainer import NNTrainer
 from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
 )
@@ -27,27 +27,30 @@ from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkSearchSpace,
     NetworkType,
 )
-from src.modules.runtime.events import EventType, PipelineEvent
-from modules.neuronal_networks.training.resources import (
+from src.modules.neuronal_networks.training.resources import (
     release_training_resources,
 )
+from src.modules.neuronal_networks.training.trainer import NNTrainer
+from src.modules.runtime.events import EventType, PipelineEvent
 
 logger = logging.getLogger(__name__)
 
+
 def optuna_worker(
-        data: TrainValidationTestDataTensors,
-        trainer: NNTrainer,
-        network_type: NetworkType,
-        channel_index: int,
-        search_space: NetworkSearchSpace,
-        n_trials: int,
-        progress_queue: ProcessQueue[PipelineEvent],
-        study_name: str,
-        journal_path: Path,
-        seed: int,
-        objective_seed: int,
-        log_queue: ProcessQueue[logging.LogRecord] | None = None,
-        trained_autoencoder: Conv3dAutoencoder | None = None,
+    data: TrainValidationTestDataTensors,
+    trainer: NNTrainer,
+    network_type: NetworkType,
+    channel_index: int,
+    search_space: NetworkSearchSpace,
+    n_trials: int,
+    progress_queue: ProcessQueue[PipelineEvent],
+    study_name: str,
+    journal_path: Path,
+    seed: int,
+    objective_seed: int,
+    log_queue: ProcessQueue[logging.LogRecord] | None = None,
+    trained_autoencoder: Conv3dAutoencoder | None = None,
+    data_channel_index: int | None = None,
 ) -> None:
     if log_queue is not None:
         setup_worker_logging(log_queue)
@@ -81,21 +84,67 @@ def optuna_worker(
             trainer=trainer,
             network_type=network_type,
             channel_index=channel_index,
+            data_channel_index=data_channel_index,
             search_space=search_space,
             seed=objective_seed,
             trained_autoencoder=trained_autoencoder,
         )
 
         def objective_with_cleanup(trial: optuna.Trial) -> float:
+            started_at: float = perf_counter()
+
+            logger.debug(
+                "Trial objective started: study=%s channel=%s trial=%d seed=%d",
+                study_name,
+                channel_name,
+                trial.number,
+                (objective_seed + trial.number) % 2**32,
+            )
+
             try:
-                return objective(trial)
+                value: float = objective(trial)
+
+                logger.debug(
+                    "Trial objective returned: study=%s channel=%s "
+                    "trial=%d value=%.9g elapsed_s=%.3f parameters=%s",
+                    study_name,
+                    channel_name,
+                    trial.number,
+                    value,
+                    perf_counter() - started_at,
+                    trial.params,
+                )
+
+                return value
+
+            except BaseException:
+                logger.exception(
+                    "Trial objective failed: study=%s channel=%s "
+                    "trial=%d elapsed_s=%.3f parameters=%s",
+                    study_name,
+                    channel_name,
+                    trial.number,
+                    perf_counter() - started_at,
+                    trial.params,
+                )
+                raise
+
             finally:
                 release_training_resources(trainer)
 
         def _progress_callback(
-                _study: optuna.Study,
-                _trial: optuna.trial.FrozenTrial,
+            _study: optuna.Study,
+            _trial: optuna.trial.FrozenTrial,
         ) -> None:
+            logger.debug(
+                "Trial state recorded: study=%s channel=%s trial=%d state=%s value=%s",
+                _study.study_name,
+                channel_name,
+                _trial.number,
+                _trial.state.name,
+                _trial.value,
+            )
+
             progress_queue.put(
                 PipelineEvent(
                     event_type=EventType.PROGRESS,

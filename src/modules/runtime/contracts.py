@@ -31,27 +31,27 @@ class PipelineUI(Protocol):
     def mark_finished(self) -> None: ...
 
     def schedule(
-            self,
-            delay_ms: int,
-            callback: Callable[[], None],
+        self,
+        delay_ms: int,
+        callback: Callable[[], None],
     ) -> None: ...
 
     def update_ui(
-            self,
-            text: str,
-            _value: int,
-            *,
-            max_steps: int | None = None,
-            overall_value: int | None = None,
+        self,
+        text: str,
+        _value: int,
+        *,
+        max_steps: int | None = None,
+        overall_value: int | None = None,
     ) -> None: ...
 
 
 class PipelineUIFactory(Protocol):
     def __call__(
-            self,
-            *,
-            max_value: int,
-            title: str,
-            overall_max_value: int | None,
-            on_cancel: Callable[[], None],
+        self,
+        *,
+        max_value: int,
+        title: str,
+        overall_max_value: int | None,
+        on_cancel: Callable[[], None],
     ) -> PipelineUI: ...

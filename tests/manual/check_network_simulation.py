@@ -9,18 +9,18 @@ from uuid import uuid4
 from src.config.config_logging import configure_application_logging
 from src.config.config_mcad_parameters import CSV_PARAMETERS
 from src.config.config_paths import PATH_DATA
-from src.modules.data_managment.simulation_metadata import (
+from src.modules.data_management.simulation_metadata import (
     build_simulation_metadata,
 )
 from src.modules.runtime.cancellation import CancellationToken
-from src.modules.simulation.distributed.network_executor import (
+from src.modules.simulation.distributed.client.network_executor import (
     NetworkSimulationExecutor,
 )
-from src.modules.simulation.distributed.run_session import (
+from src.modules.simulation.distributed.client.run_session import (
     NetworkRunSession,
 )
-from src.modules.simulation.distributed.worker_client import WorkerClient
-from src.modules.simulation.distributed.worker_pool import WorkerPool
+from src.modules.simulation.distributed.client.worker_client import WorkerClient
+from src.modules.simulation.distributed.client.worker_pool import WorkerPool
 from src.modules.simulation.generators.machine_generator import (
     AFMMachineGenerator,
 )
@@ -44,26 +44,17 @@ def main() -> None:
     clients = [WorkerClient(url, token) for url in urls]
     fingerprint = build_simulation_metadata()["fingerprint"]
 
-    output_directory = (
-        PATH_DATA
-        / "manual_checks"
-        / "network_simulation"
-        / uuid4().hex
-    )
+    output_directory = PATH_DATA / "manual_checks" / "network_simulation" / uuid4().hex
     output_directory.mkdir(parents=True, exist_ok=False)
     csv_path = output_directory / "single_point.csv"
 
     full_map = map_generator()
 
     if not 1 <= args.points <= len(full_map):
-        parser.error(
-            f"--points must be between 1 and {len(full_map)}."
-        )
+        parser.error(f"--points must be between 1 and {len(full_map)}.")
 
     start_index = (len(full_map) - args.points) // 2
-    operating_map = full_map[
-        start_index:start_index + args.points
-    ].copy()
+    operating_map = full_map[start_index : start_index + args.points].copy()
 
     generator = AFMMachineGenerator(
         num_base_designs=1,
@@ -87,7 +78,6 @@ def main() -> None:
         simulation = MCADSimulation(
             geometry_generator=generator.get_generator(_type="v2"),
             operating_map=operating_map,
-            batch_size=len(operating_map),
             progress_queue=progress_queue,
             log_queue=log_queue,
             csv_path=csv_path,
@@ -125,25 +115,20 @@ def main() -> None:
             reader = csv.reader(file, delimiter=";")
 
             if next(reader, None) != CSV_PARAMETERS:
-                raise RuntimeError(
-                    "The test CSV has an unexpected schema."
-                )
+                raise RuntimeError("The test CSV has an unexpected schema.")
 
             for cells in reader:
                 if not cells:
                     continue
 
                 if len(cells) != len(CSV_PARAMETERS):
-                    raise RuntimeError(
-                        "The test CSV contains an incomplete row."
-                    )
+                    raise RuntimeError("The test CSV contains an incomplete row.")
 
                 row_count += 1
 
         if row_count != len(operating_map):
             raise RuntimeError(
-                f"Expected {len(operating_map)} simulated rows, "
-                f"found {row_count}."
+                f"Expected {len(operating_map)} simulated rows, found {row_count}."
             )
 
         print(f"CSV rows verified: {row_count}", flush=True)

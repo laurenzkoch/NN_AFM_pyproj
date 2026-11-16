@@ -5,7 +5,7 @@ import logging
 from collections.abc import Callable
 
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
-from modules.neuronal_networks.data.tensors import (
+from src.modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
 from src.modules.neuronal_networks.models.autoencoder import (
@@ -20,6 +20,7 @@ from src.modules.neuronal_networks.training.resources import (
     release_training_resources,
 )
 from src.modules.neuronal_networks.training.trainer import NNTrainer
+from src.modules.runtime.cancellation import CancellationToken
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +35,13 @@ class SurrogateModelTrainer:
         data: TrainValidationTestDataTensors,
         autoencoders: AutoencoderCollection | None = None,
         *,
+        copy_autoencoders: bool = True,
         on_channel_complete: Callable[[int], None] | None = None,
+        cancellation: CancellationToken | None = None,
     ) -> SurrogateModel:
+
+        if cancellation is not None:
+            cancellation.raise_if_requested()
 
         channel_count: int = len(OUTPUT_NEURON_LIST)
 
@@ -46,22 +52,22 @@ class SurrogateModelTrainer:
             raise ValueError("Each output channel requires an independent MLP.")
 
         for split_name, split in (
-                ("train", data.train),
-                ("validation", data.validation),
+            ("train", data.train),
+            ("validation", data.validation),
         ):
             if (
-                    split.map_tensor.ndim != 5
-                    or split.map_tensor.shape[-1] != channel_count
-                    or split.map_tensor.shape[0] == 0
-                    or split.geometry_tensor.ndim != 2
-                    or split.geometry_tensor.shape[0] != split.map_tensor.shape[0]
+                split.map_tensor.ndim != 5
+                or split.map_tensor.shape[-1] != channel_count
+                or split.map_tensor.shape[0] == 0
+                or split.geometry_tensor.ndim != 2
+                or split.geometry_tensor.shape[0] != split.map_tensor.shape[0]
             ):
                 raise ValueError(f"Invalid surrogate training data: {split_name}")
 
         if (
-                data.train.map_tensor.shape[1:] != data.validation.map_tensor.shape[1:]
-                or data.train.geometry_tensor.shape[1]
-                != data.validation.geometry_tensor.shape[1]
+            data.train.map_tensor.shape[1:] != data.validation.map_tensor.shape[1:]
+            or data.train.geometry_tensor.shape[1]
+            != data.validation.geometry_tensor.shape[1]
         ):
             raise ValueError("Training and validation dimensions must match.")
 
@@ -76,7 +82,9 @@ class SurrogateModelTrainer:
         if autoencoders is not None:
             autoencoders.validate_compatible(data)
 
-            copied_collection: AutoencoderCollection = copy.deepcopy(autoencoders)
+            copied_collection: AutoencoderCollection = (
+                copy.deepcopy(autoencoders) if copy_autoencoders else autoencoders
+            )
             copied_collection.freeze()
             frozen_autoencoders = copied_collection
 
@@ -85,6 +93,9 @@ class SurrogateModelTrainer:
 
         # Validate every MLP before starting the first training run.
         for channel_index, channel_name in enumerate(OUTPUT_NEURON_LIST):
+            if cancellation is not None:
+                cancellation.raise_if_requested()
+
             part = model.submodels[channel_index]
 
             expected_output: tuple[int, ...] = (*map_shape, 1)
@@ -105,6 +116,9 @@ class SurrogateModelTrainer:
                 )
 
         for channel_index, channel_name in enumerate(OUTPUT_NEURON_LIST):
+            if cancellation is not None:
+                cancellation.raise_if_requested()
+
             part = model.submodels[channel_index]
             channel_autoencoder: Conv3dAutoencoder | None = None
 
@@ -120,15 +134,12 @@ class SurrogateModelTrainer:
             )
 
             try:
-                trained_network: MLP | Conv3dAutoencoder = (
-                    self.nn_trainer.start(
-                        neuronal_network=part.mlp,
-                        train_data=data.train.select_channel(channel_index),
-                        validation_data=data.validation.select_channel(
-                            channel_index
-                        ),
-                        trained_autoencoder=channel_autoencoder,
-                    )
+                trained_network: MLP | Conv3dAutoencoder = self.nn_trainer.start(
+                    neuronal_network=part.mlp,
+                    train_data=data.train.select_channel(channel_index),
+                    validation_data=data.validation.select_channel(channel_index),
+                    trained_autoencoder=channel_autoencoder,
+                    cancellation=cancellation,
                 )
             finally:
                 release_training_resources(self.nn_trainer)
@@ -142,6 +153,9 @@ class SurrogateModelTrainer:
 
             if on_channel_complete is not None:
                 on_channel_complete(channel_index)
+
+        if cancellation is not None:
+            cancellation.raise_if_requested()
 
         logger.info(
             "Completed surrogate training for %d channels",

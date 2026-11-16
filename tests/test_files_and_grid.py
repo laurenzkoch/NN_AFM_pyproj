@@ -6,8 +6,8 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from src.modules.data_managment import temp_files
-from src.modules.process import resources
+from src.modules.data_management import temp_files
+from src.modules.runtime.processes import resources
 from src.modules.simulation.generators.map_generator import map_generator
 
 

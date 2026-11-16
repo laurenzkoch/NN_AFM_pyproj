@@ -22,9 +22,7 @@ def generate_operating_points(
     cancellation: CancellationToken,
     log_context: str = "",
 ) -> Generator[OperatingPoint]:
-    base_speed_rpm: float = reference.calculate_base_speed_rpm(
-        dc_bus_voltage_v
-    )
+    base_speed_rpm: float = reference.calculate_base_speed_rpm(dc_bus_voltage_v)
 
     for speed_norm, q_density, d_density in operating_map:
         cancellation.raise_if_requested()
@@ -50,9 +48,7 @@ def generate_operating_points(
                 phase_advance,
             )
         ):
-            raise ValueError(
-                "Operating-point conversion produced nonfinite values."
-            )
+            raise ValueError("Operating-point conversion produced nonfinite values.")
 
         parameters: dict[str, float] = {
             **geometry,

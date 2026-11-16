@@ -3,8 +3,8 @@
 import argparse
 from pathlib import Path
 
-from src.modules.data_managment.map_grid import MapGrid
-from src.modules.data_managment.simulation_metadata import (
+from src.modules.data_management.map_grid import MapGrid
+from src.modules.data_management.simulation_metadata import (
     upgrade_grid_metadata,
 )
 

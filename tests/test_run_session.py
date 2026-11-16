@@ -1,8 +1,8 @@
 from src.modules.runtime.cancellation import CancellationToken
-from src.modules.simulation.distributed.run_session import (
+from src.modules.simulation.distributed.client.run_session import (
     NetworkRunSession,
 )
-from src.modules.simulation.distributed.worker_client import WorkerClient
+from src.modules.simulation.distributed.client.worker_client import WorkerClient
 
 RUN_ID = "a" * 32
 

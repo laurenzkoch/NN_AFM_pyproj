@@ -8,13 +8,13 @@ from src.config.config_mcad_parameters import MAP_SIZE
 
 class Conv3dAutoencoder(nn.Module):
     def __init__(
-            self,
-            latent_dim: int,
-            features: tuple[int, ...],
-            input_channels: int = 1,
-            map_shape: tuple[int, ...] = MAP_SIZE,
-            kernel_size: int = 3,
-            activation: type[nn.Module] = nn.ReLU,
+        self,
+        latent_dim: int,
+        features: tuple[int, ...],
+        input_channels: int = 1,
+        map_shape: tuple[int, ...] = MAP_SIZE,
+        kernel_size: int = 3,
+        activation: type[nn.Module] = nn.ReLU,
     ) -> None:
         super().__init__()
 
@@ -25,17 +25,17 @@ class Conv3dAutoencoder(nn.Module):
             raise ValueError("input_channels must be a positive integer.")
 
         if not features or any(
-                type(value) is not int or value < 1 for value in features
+            type(value) is not int or value < 1 for value in features
         ):
             raise ValueError("features must contain positive hidden feature counts.")
 
         if any(
-                current <= previous for previous, current in zip(features, features[1:])
+            current <= previous for previous, current in zip(features, features[1:])
         ):
             raise ValueError("Hidden feature counts must be increasing.")
 
         if len(map_shape) != 3 or any(
-                type(value) is not int or value < 1 for value in map_shape
+            type(value) is not int or value < 1 for value in map_shape
         ):
             raise ValueError("map_shape must contain three positive integers.")
 

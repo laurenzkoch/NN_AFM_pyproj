@@ -29,7 +29,7 @@ def test_worker_exit_kills_child_but_preserves_unrelated_process(
     worker_code: str = (
         "import subprocess, sys, time\n"
         "from pathlib import Path\n"
-        "from src.modules.process.worker_job import "
+        "from src.modules.runtime.processes.worker_job import "
         "protect_worker_process_tree\n"
         "protect_worker_process_tree()\n"
         "child = subprocess.Popen([\n"

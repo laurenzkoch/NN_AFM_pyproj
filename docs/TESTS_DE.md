@@ -65,7 +65,7 @@ Testlauf und keinen Coverage-Prozentsatz.
 ### 2.1 Testabdeckung von `evaluation_io.py`
 
 Der ergänzende Abgleich bezieht sich auf
-[evaluation_io.py](../src/modules/neuronal_networks/model_data_io/evaluation_io.py)
+[evaluation_io.py](../src/modules/neuronal_networks/evaluation/export.py)
 und die vorhandenen Exporttests:
 
 - `test_models.py` prüft den Surrogatexport mit und ohne Testdaten: Format 2,

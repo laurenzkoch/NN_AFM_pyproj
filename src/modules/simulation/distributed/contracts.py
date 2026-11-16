@@ -17,17 +17,11 @@ class SimulationTask(TypedDict):
 
 def parse_run_id(value: object) -> str:
     if (
-            not isinstance(value, str)
-            or len(value) != 32
-            or any(
-        character not in "0123456789abcdef"
-        for character in value
-    )
+        not isinstance(value, str)
+        or len(value) != 32
+        or any(character not in "0123456789abcdef" for character in value)
     ):
-        raise ValueError(
-            "The run ID must contain "
-            "32 lowercase hexadecimal characters."
-        )
+        raise ValueError("The run ID must contain 32 lowercase hexadecimal characters.")
 
     return value
 
@@ -39,9 +33,9 @@ def parse_simulation_task(payload: object) -> SimulationTask:
     version = payload.get("protocol_version")
 
     if (
-            isinstance(version, bool)
-            or not isinstance(version, int)
-            or version not in (1, 2)
+        isinstance(version, bool)
+        or not isinstance(version, int)
+        or version not in (1, 2)
     ):
         raise ValueError("Unsupported task protocol version.")
 
@@ -57,16 +51,11 @@ def parse_simulation_task(payload: object) -> SimulationTask:
 
     fingerprint = payload.get("setup_fingerprint")
     if (
-            not isinstance(fingerprint, str)
-            or len(fingerprint) != 64
-            or any(
-        character not in "0123456789abcdef"
-        for character in fingerprint
-    )
+        not isinstance(fingerprint, str)
+        or len(fingerprint) != 64
+        or any(character not in "0123456789abcdef" for character in fingerprint)
     ):
-        raise ValueError(
-            "The setup fingerprint must be a lowercase SHA-256 hash."
-        )
+        raise ValueError("The setup fingerprint must be a lowercase SHA-256 hash.")
 
     raw_parameters = payload.get("parameters")
     if not isinstance(raw_parameters, dict) or not raw_parameters:
@@ -84,9 +73,7 @@ def parse_simulation_task(payload: object) -> SimulationTask:
         try:
             number = float(value)
         except OverflowError as error:
-            raise ValueError(
-                f"Parameter {name!r} is too large."
-            ) from error
+            raise ValueError(f"Parameter {name!r} is too large.") from error
 
         if not math.isfinite(number):
             raise ValueError(f"Parameter {name!r} must be finite.")

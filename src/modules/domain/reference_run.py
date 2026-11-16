@@ -44,10 +44,10 @@ class ReferenceRunResult:
             )
 
         speed_rpm = (
-                dc_bus_voltage_v
-                / self.back_emf_constant_ll_peak_vs_per_rad
-                * 60.0
-                / math.tau
+            dc_bus_voltage_v
+            / self.back_emf_constant_ll_peak_vs_per_rad
+            * 60.0
+            / math.tau
         )
 
         if not math.isfinite(speed_rpm) or speed_rpm <= 0:

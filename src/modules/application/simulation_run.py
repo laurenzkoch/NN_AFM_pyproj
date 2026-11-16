@@ -6,18 +6,18 @@ from uuid import uuid4
 
 from src.config.config_logging import configure_application_logging
 from src.config.simulation_settings import SimulationSettings
-from src.modules.data_managment.simulation_metadata import (
+from src.modules.data_management.simulation_metadata import (
     build_simulation_metadata,
 )
 from src.modules.runtime.cancellation import PipelineCancelledError
-from src.modules.simulation.distributed.network_executor import (
+from src.modules.simulation.distributed.client.network_executor import (
     NetworkSimulationExecutor,
 )
-from src.modules.simulation.distributed.run_session import (
+from src.modules.simulation.distributed.client.run_session import (
     NetworkRunSession,
 )
-from src.modules.simulation.distributed.worker_client import WorkerClient
-from src.modules.simulation.distributed.worker_pool import WorkerPool
+from src.modules.simulation.distributed.client.worker_client import WorkerClient
+from src.modules.simulation.distributed.client.worker_pool import WorkerPool
 from src.modules.simulation.execution.contracts import SimulationExecutor
 from src.modules.simulation.sim_pipeline import SimulationPipeline
 
@@ -30,8 +30,8 @@ class SimulationArguments(argparse.Namespace):
 
 
 def run_simulation(
-        settings: SimulationSettings,
-        argv: Sequence[str] | None = None,
+    settings: SimulationSettings,
+    argv: Sequence[str] | None = None,
 ) -> None:
     parser = argparse.ArgumentParser()
 
@@ -60,20 +60,13 @@ def run_simulation(
     else:
         selected_urls = tuple(args.worker_url)
 
-    urls = list(
-        dict.fromkeys(
-            url.rstrip("/")
-            for url in selected_urls
-        )
-    )
+    urls = list(dict.fromkeys(url.rstrip("/") for url in selected_urls))
 
     if args.workers < 1:
         parser.error("--workers must be positive.")
 
     if args.check_workers and not urls:
-        parser.error(
-            "--check-workers requires at least one worker URL."
-        )
+        parser.error("--check-workers requires at least one worker URL.")
 
     configure_application_logging()
 
@@ -86,15 +79,9 @@ def run_simulation(
         token = os.environ.get("NN_AFM_WORKER_TOKEN", "")
 
         if len(token) < 32:
-            parser.error(
-                "Set NN_AFM_WORKER_TOKEN "
-                "to the existing worker token."
-            )
+            parser.error("Set NN_AFM_WORKER_TOKEN to the existing worker token.")
 
-        clients = [
-            WorkerClient(url, token)
-            for url in urls
-        ]
+        clients = [WorkerClient(url, token) for url in urls]
         fingerprint = build_simulation_metadata()["fingerprint"]
 
         probe = WorkerPool(clients, fingerprint)
@@ -132,10 +119,7 @@ def run_simulation(
         executor_factory = create_executor
 
     if args.check_workers:
-        print(
-            "Worker configuration check completed; "
-            "no simulation submitted."
-        )
+        print("Worker configuration check completed; no simulation submitted.")
         return
 
     from src.modules.gui.userinterface import MyUserInterface
@@ -160,7 +144,7 @@ def run_simulation(
             interval_seconds=settings.heartbeat_interval_seconds,
         )
 
-    with (session if session is not None else nullcontext()):
+    with session if session is not None else nullcontext():
         try:
             pipeline.start()
 

@@ -11,11 +11,11 @@ from uuid import uuid4
 
 from src.config.config_logging import setup_main_logging
 from src.config.config_mcad_parameters import REFERENCE_SPEED_RPM
-from src.modules.data_managment.simulation_metadata import (
+from src.modules.data_management.simulation_metadata import (
     build_simulation_metadata,
 )
 from src.modules.simulation.distributed.contracts import SimulationTask
-from src.modules.simulation.distributed.task_execution import (
+from src.modules.simulation.distributed.server.task_execution import (
     execute_simulation_task,
     initialize_task_worker,
 )
@@ -37,9 +37,7 @@ def main() -> None:
     listener = setup_main_logging(log_queue)
 
     try:
-        with TemporaryDirectory(
-            prefix="NN_AFM_task_check_"
-        ) as directory:
+        with TemporaryDirectory(prefix="NN_AFM_task_check_") as directory:
             with ProcessPoolExecutor(
                 max_workers=1,
                 mp_context=context,

@@ -8,7 +8,7 @@ from src.config.config_mcad_parameters import (
     MCAD_RESULT_PARAMETERS,
     REFERENCE_CSV_PARAMETERS,
 )
-from src.modules.process.motor_cad_processes.mcad_errors import (
+from src.modules.integrations.motorcad.mcad_errors import (
     MCADResultError,
 )
 from src.modules.runtime.cancellation import CancellationToken
@@ -29,8 +29,7 @@ def store_load_result(
         row, succeeded = request.future.result()
     except BaseException as exc:
         logger.error(
-            "Load task result failed: "
-            "%s turnaround_s=%.3f error_type=%s detail=%s",
+            "Load task result failed: %s turnaround_s=%.3f error_type=%s detail=%s",
             request.log_context,
             perf_counter() - request.submitted_at,
             type(exc).__name__,
@@ -49,8 +48,7 @@ def store_load_result(
 
     if row is None:
         raise MCADResultError(
-            "Successful load task returned no results: "
-            f"{request.log_context}"
+            f"Successful load task returned no results: {request.log_context}"
         )
 
     cancellation.raise_if_requested()
@@ -63,9 +61,7 @@ def store_load_result(
             f"actual={len(row)}"
         )
 
-    reference_values: dict[str, float] = (
-        request.operating_point.csv_reference_values()
-    )
+    reference_values: dict[str, float] = request.operating_point.csv_reference_values()
 
     csv_row: list[float] = [
         *row,

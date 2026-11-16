@@ -11,14 +11,12 @@ def test_network_capacity_is_independent_of_main_cpu_count(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "src.modules.process.resources.os.cpu_count",
+        "src.modules.runtime.processes.resources.os.cpu_count",
         lambda: 1,
     )
 
     def create_executor() -> SimulationExecutor:
-        raise AssertionError(
-            "The constructor must not start an executor."
-        )
+        raise AssertionError("The constructor must not start an executor.")
 
     pipeline = SimulationPipeline(
         design_combinations=[(1, 1)],

@@ -1,12 +1,9 @@
 """Create local executors and enforce shutdown on errors."""
 
 import logging
-from concurrent.futures import ProcessPoolExecutor
-from multiprocessing.queues import Queue as ProcessQueue
-from pathlib import Path
-from time import perf_counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from time import perf_counter
 
 from src.modules.simulation.execution.contracts import SimulationExecutor
 
@@ -33,16 +30,15 @@ def abort_executor(
             cleanup_error,
         )
         raise RuntimeError(
-            "Simulation stop was not confirmed; "
-            "check the worker servers."
+            "Simulation stop was not confirmed; check the worker servers."
         ) from cleanup_error
     else:
         logger.info(
-            "Simulation executor termination completed: "
-            "%s elapsed_s=%.3f",
+            "Simulation executor termination completed: %s elapsed_s=%.3f",
             log_context,
             perf_counter() - started,
         )
+
 
 @contextmanager
 def managed_executor(

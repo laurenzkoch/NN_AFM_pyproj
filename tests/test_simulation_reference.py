@@ -13,12 +13,15 @@ from src.config.config_mcad_parameters import (
     CSV_PARAMETERS,
     MCAD_RESULT_PARAMETERS,
 )
-from src.modules.data_managment.csv_io import import_data_from_csv
-from src.modules.data_managment.simulation_metadata import SimulationMetadata
+from src.modules.data_management.csv_io import import_data_from_csv
+from src.modules.data_management.simulation_metadata import SimulationMetadata
 from src.modules.domain.reference_run import ReferenceRunResult
+from src.modules.integrations.motorcad import (
+    mcad_instance_handling,
+)
 from src.modules.runtime.events import PipelineEvent
 from src.modules.simulation import simulation as simulations
-from src.modules.simulation import workers
+from src.modules.simulation.execution import workers
 from tests.conftest import make_frame
 
 
@@ -54,7 +57,6 @@ def simulation_factory(
     metadata: SimulationMetadata,
     event_queues: EventQueues,
 ) -> SimulationFactory:
-
     monkeypatch.setattr(
         "src.modules.simulation.simulation.build_simulation_metadata",
         lambda: metadata,
@@ -79,7 +81,6 @@ def simulation_factory(
                     [1.0, 5.0, 0.0],
                 ]
             ),
-            batch_size=4,
             progress_queue=progress,
             log_queue=logs,
             csv_path=tmp_path / "out.csv",
@@ -93,7 +94,6 @@ def simulation_factory(
 def pool_double(
     monkeypatch: pytest.MonkeyPatch,
 ) -> PoolDouble:
-
     lifecycle: list[tuple[str, int]] = []
     submissions: list[tuple[int, str, dict[str, float]]] = []
 
@@ -110,9 +110,7 @@ def pool_double(
         nonlocal pool_count
 
         assert kwargs["max_workers"] == 2
-        assert kwargs["initializer"] is (
-            simulations.mcad_instance_handling.init_mcad_instance
-        )
+        assert kwargs["initializer"] is (mcad_instance_handling.init_mcad_instance)
 
         pool_id = pool_count
         pool_count += 1
@@ -127,7 +125,7 @@ def pool_double(
             log_context: str = "",
         ) -> Future[object]:
 
-            assert "batch=" in log_context
+            assert "simulation=" in log_context
             assert "geometry=" in log_context
             assert "task=" in log_context
             assert function in (
@@ -191,32 +189,27 @@ def pool_double(
         return pool
 
     monkeypatch.setattr(
-        "src.modules.simulation.simulation.ProcessPoolExecutor",
+        "src.modules.simulation.execution.local_executor.ProcessPoolExecutor",
         create_pool,
     )
 
     return lifecycle, submissions, settings
 
 
-def test_pool_restarts_after_each_geometry_batch(
+def test_pool_is_reused_across_geometries(
     simulation_factory: SimulationFactory,
     pool_double: PoolDouble,
 ) -> None:
-
     lifecycle, submissions, _settings = pool_double
+
     instance = simulation_factory(geometry_count=5)
 
     instance.prepare_output()
     instance.run()
 
-    # Two geometries per pool; the final pool handles one.
     assert lifecycle == [
         ("opened", 0),
         ("closed", 0),
-        ("opened", 1),
-        ("closed", 1),
-        ("opened", 2),
-        ("closed", 2),
     ]
 
     reference_pool_ids = [
@@ -227,32 +220,41 @@ def test_pool_restarts_after_each_geometry_batch(
         pool_id for pool_id, stage, _parameters in submissions if stage == "load"
     ]
 
-    assert reference_pool_ids == [0, 0, 1, 1, 2]
-    assert load_pool_ids == [0] * 4 + [1] * 4 + [2] * 2
+    assert reference_pool_ids == [0] * 5
+    assert load_pool_ids == [0] * 10
 
-    assert [stage for _, stage, _ in submissions] == (["reference", "load", "load"] * 5)
+    assert [stage for _pool_id, stage, _parameters in submissions] == [
+        "reference",
+        "load",
+        "load",
+    ] * 5
 
     frame = import_data_from_csv(instance.csv_path)
 
     assert frame.columns.tolist() == CSV_PARAMETERS
     assert len(frame) == 10
 
-    assert frame["ReferenceKeFundamental"].tolist() == [
-        2.0,
-        2.0,
-        3.0,
-        3.0,
-        4.0,
-        4.0,
-        5.0,
-        5.0,
-        6.0,
-        6.0,
-    ]
+    expected_reference_constants = np.repeat(
+        np.arange(2.0, 7.0),
+        2,
+    )
+
+    # Die Reihenfolge parallel abgeschlossener Lastpunkte ist nicht festgelegt.
+    np.testing.assert_allclose(
+        np.sort(
+            frame["ReferenceKeFundamental"].to_numpy(
+                dtype=np.float64,
+            )
+        ),
+        expected_reference_constants,
+        rtol=0.0,
+        atol=1e-10,
+    )
 
     np.testing.assert_allclose(
-        frame["ShaftSpeed"] / frame["BaseSpeedRPM"],
-        frame["ShaftSpeedNorm"],
+        frame["ShaftSpeed"].to_numpy(dtype=np.float64)
+        / frame["BaseSpeedRPM"].to_numpy(dtype=np.float64),
+        frame["ShaftSpeedNorm"].to_numpy(dtype=np.float64),
         rtol=0.0,
         atol=1e-10,
     )
@@ -263,7 +265,6 @@ def test_failed_reference_skips_its_operating_map(
     pool_double: PoolDouble,
     event_queues: EventQueues,
 ) -> None:
-
     lifecycle, submissions, settings = pool_double
     settings["failed_reference"] = True
 
@@ -294,7 +295,6 @@ def test_worker_error_kills_pool_and_stops_further_work(
     simulation_factory: SimulationFactory,
     pool_double: PoolDouble,
 ) -> None:
-
     lifecycle, submissions, settings = pool_double
     settings["error_stage"] = stage
 
@@ -340,7 +340,6 @@ def test_rejected_reference_drops_map_and_continues(
             np.full(point_count, -4.0),
         )
     )
-    instance.batch_size = 2 * point_count
 
     instance.prepare_output()
     instance.run()

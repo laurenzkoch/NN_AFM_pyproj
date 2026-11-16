@@ -4,10 +4,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from src.config.config_logging import configure_application_logging
-from src.modules.process.motor_cad_processes.mcad_instance_handling import (
+from src.modules.integrations.motorcad.mcad_instance_handling import (
     open_mcad_file,
 )
-from src.modules.process.motor_cad_processes.mcad_processing import (
+from src.modules.integrations.motorcad.mcad_processing import (
     MCADProcessor,
 )
 
@@ -15,9 +15,7 @@ from src.modules.process.motor_cad_processes.mcad_processing import (
 def main() -> None:
     configure_application_logging()
 
-    with TemporaryDirectory(
-        prefix="NN_AFM_worker_check_"
-    ) as directory:
+    with TemporaryDirectory(prefix="NN_AFM_worker_check_") as directory:
         with MCADProcessor() as mcad:
             open_mcad_file(mcad, temp_root=Path(directory))
 

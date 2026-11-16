@@ -5,14 +5,14 @@ import numpy as np
 import pytest
 
 from src.config.config_mcad_parameters import CSV_PARAMETERS
-from src.modules.data_managment.csv_io import import_data_from_csv
-from src.modules.data_managment.experiment_utils import canonical_hash
-from src.modules.data_managment.simulation_metadata import (
+from src.modules.data_management.csv_io import import_data_from_csv
+from src.modules.data_management.hashing import canonical_hash
+from src.modules.data_management.simulation_metadata import (
     SimulationMetadata,
     metadata_path,
     write_metadata,
 )
-from modules.simulation.results.result_cache import ResultCache
+from src.modules.simulation.results.result_cache import ResultCache
 from tests.conftest import make_frame, write_frame
 
 
@@ -26,7 +26,7 @@ def test_cache_prefers_destination_after_append(
     frame = make_frame(1).iloc[:1].copy()
     write_frame(source, frame)
 
-    source_before = source.read_bytes()
+    source_before: bytes = source.read_bytes()
 
     cache = ResultCache(
         csv_path=destination,
@@ -39,29 +39,22 @@ def test_cache_prefers_destination_after_append(
         "ShaftSpeedNorm": float(frame.iloc[0]["ShaftSpeedNorm"]),
     }
 
-    assert cache.find_known_result(parameters) == (
-        source.resolve().as_posix(),
-        0,
-    )
+    source_match = cache.find_known_result(parameters)
+
+    assert source_match is not None
+    assert source_match.source == source.resolve().as_posix()
+    assert source_match.row_index == 0
 
     cache.prepare_output()
+    cache.append_result(source_match.values)
 
-    cache.append_result(
-        cache.get_row(
-            source.resolve().as_posix(),
-            0,
-        )
-    )
+    destination_match = cache.find_known_result(parameters)
 
-    assert cache.find_known_result(parameters) == (
-        destination.resolve().as_posix(),
-        0,
-    )
+    assert destination_match is not None
+    assert destination_match.source == (destination.resolve().as_posix())
+    assert destination_match.row_index == 0
 
-    assert (
-        cache.sources[destination.resolve().as_posix()]
-        == destination.resolve()
-    )
+    assert cache.sources[destination.resolve().as_posix()] == destination.resolve()
 
     stored = import_data_from_csv(destination)
 
@@ -69,7 +62,14 @@ def test_cache_prefers_destination_after_append(
 
     np.testing.assert_allclose(
         stored.iloc[0][CSV_PARAMETERS].to_numpy(dtype=float),
-        cache.get_row(source.resolve().as_posix(), 0),
+        source_match.values,
+        rtol=1e-10,
+        atol=1e-9,
+    )
+
+    np.testing.assert_allclose(
+        destination_match.values,
+        source_match.values,
         rtol=1e-10,
         atol=1e-9,
     )

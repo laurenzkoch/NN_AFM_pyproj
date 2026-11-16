@@ -1,20 +1,105 @@
 from copy import deepcopy
 from pathlib import Path
 
+import pandas as pd
 import pytest
+import torch
 
-from src.modules.data_managment.experiment_utils import (
-    canonical_hash,
-)
-from modules.neuronal_networks.data.sources import (
-    discover_test_sources,
-)
-from src.modules.data_managment.simulation_metadata import (
+from src.modules.data_management.hashing import canonical_hash
+from src.modules.data_management.simulation_metadata import (
     SimulationMetadata,
     metadata_path,
     write_metadata,
 )
+from src.modules.neuronal_networks.data.loading import DataLoader
+from src.modules.neuronal_networks.data.sources import (
+    normalize_filenames,
+    select_dataset_sources,
+)
 from tests.conftest import make_frame, write_frame
+
+
+def test_training_files_are_merged_before_validation_split(
+    tmp_path: Path,
+) -> None:
+    first = make_frame(3, 0)
+    second = make_frame(3, 3)
+
+    write_frame(tmp_path / "first.csv", first)
+    write_frame(tmp_path / "second.csv", second)
+    write_frame(
+        tmp_path / "test.csv",
+        make_frame(2, 20),
+    )
+
+    sources = select_dataset_sources(
+        tmp_path,
+        ["first.csv", "second.csv"],
+    )
+
+    assert sources.training == (
+        "first.csv",
+        "second.csv",
+    )
+    assert sources.test == ("test.csv",)
+
+    data = DataLoader(tmp_path).load_many(
+        sources.training,
+        sources.test,
+    )
+
+    assert data.train.geometry_tensor.shape[0] == 5
+    assert data.validation.geometry_tensor.shape[0] == 1
+
+    assert data.test is not None
+    assert data.test.geometry_tensor.shape[0] == 2
+
+    assert set(data.source_hashes) == {
+        "first.csv",
+        "second.csv",
+        "test.csv",
+    }
+
+    reference_directory = tmp_path / "reference"
+    reference_directory.mkdir()
+
+    write_frame(
+        reference_directory / "combined.csv",
+        pd.concat(
+            [first, second],
+            ignore_index=True,
+        ),
+    )
+
+    reference = DataLoader(reference_directory).load("combined.csv")
+
+    for actual_split, expected_split in (
+        (data.train, reference.train),
+        (data.validation, reference.validation),
+    ):
+        torch.testing.assert_close(
+            actual_split.geometry_tensor,
+            expected_split.geometry_tensor,
+        )
+        torch.testing.assert_close(
+            actual_split.map_tensor,
+            expected_split.map_tensor,
+        )
+
+    assert data.split_machine_ids["train"] == reference.split_machine_ids["train"]
+    assert (
+        data.split_machine_ids["validation"]
+        == reference.split_machine_ids["validation"]
+    )
+
+    torch.testing.assert_close(
+        data.target_minimum,
+        reference.target_minimum,
+    )
+    torch.testing.assert_close(
+        data.target_denominator,
+        reference.target_denominator,
+    )
 
 
 @pytest.mark.parametrize(
@@ -26,26 +111,21 @@ from tests.conftest import make_frame, write_frame
         "map_size",
     ],
 )
-def test_discovery_excludes_different_grid(
+def test_discovery_rejects_incompatible_test_metadata(
     tmp_path: Path,
     metadata: SimulationMetadata,
     field: str,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
     write_frame(
         tmp_path / "main.csv",
         make_frame(),
     )
+
+    different = tmp_path / "different.csv"
+
     write_frame(
-        tmp_path / "matching.csv",
+        different,
         make_frame(1, 20),
-    )
-
-    different_path = tmp_path / "different.csv"
-
-    write_frame(
-        different_path,
-        make_frame(1, 30),
     )
 
     changed: SimulationMetadata = deepcopy(metadata)
@@ -61,46 +141,112 @@ def test_discovery_excludes_different_grid(
         grid["d_current_density"][0] = -9.0
 
     changed["fingerprint"] = canonical_hash(changed["payload"])
-    write_metadata(different_path, changed)
 
-    selected = discover_test_sources(
-        tmp_path,
-        "main.csv",
-    )
+    write_metadata(different, changed)
 
-    assert selected == ("matching.csv",)
-    assert "different.csv" in caplog.text
-    assert "reason=incompatible_metadata" in caplog.text
-
-
-def test_discovery_excludes_missing_and_corrupt_metadata(
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    for name in (
-        "main.csv",
-        "matching.csv",
-        "missing.csv",
-        "corrupt.csv",
+    with pytest.raises(
+        ValueError,
+        match="different.csv",
     ):
-        write_frame(
-            tmp_path / name,
-            make_frame(1),
+        select_dataset_sources(
+            tmp_path,
+            "main.csv",
         )
 
-    metadata_path(tmp_path / "missing.csv").unlink()
 
-    metadata_path(tmp_path / "corrupt.csv").write_text(
-        "{}",
-        encoding="utf-8",
+@pytest.mark.parametrize(
+    "problem",
+    ["missing", "corrupt"],
+)
+def test_discovery_rejects_invalid_metadata(
+    tmp_path: Path,
+    problem: str,
+) -> None:
+    write_frame(
+        tmp_path / "main.csv",
+        make_frame(),
     )
 
-    selected = discover_test_sources(
+    bad = tmp_path / "bad.csv"
+
+    write_frame(
+        bad,
+        make_frame(1, 20),
+    )
+
+    if problem == "missing":
+        metadata_path(bad).unlink()
+    else:
+        metadata_path(bad).write_text(
+            "{}",
+            encoding="utf-8",
+        )
+
+    with pytest.raises(
+        ValueError,
+        match="bad.csv",
+    ):
+        select_dataset_sources(
+            tmp_path,
+            "main.csv",
+        )
+
+
+def test_duplicate_training_machines_are_rejected(
+    tmp_path: Path,
+) -> None:
+    write_frame(
+        tmp_path / "first.csv",
+        make_frame(3),
+    )
+    write_frame(
+        tmp_path / "second.csv",
+        make_frame(3),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Duplicate machines",
+    ):
+        DataLoader(tmp_path).load_many(("first.csv", "second.csv"))
+
+
+def test_all_csvs_can_be_training_sources(
+    tmp_path: Path,
+) -> None:
+    write_frame(
+        tmp_path / "first.csv",
+        make_frame(3),
+    )
+    write_frame(
+        tmp_path / "second.csv",
+        make_frame(3, 3),
+    )
+
+    sources = select_dataset_sources(
         tmp_path,
-        "main.csv",
+        ("first.csv", "second.csv"),
     )
 
-    assert selected == ("matching.csv",)
-    assert "missing.csv" in caplog.text
-    assert "corrupt.csv" in caplog.text
-    assert "reason=invalid_metadata" in caplog.text
+    assert sources.test == ()
+
+    data = DataLoader(tmp_path).load_many(sources.training)
+
+    assert data.test is None
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        (),
+        ("a.csv", "A.csv"),
+        "../a.csv",
+        "sub\\a.csv",
+        "a.txt",
+    ],
+)
+def test_invalid_source_names_are_rejected(
+    names: str | tuple[str, ...],
+) -> None:
+    with pytest.raises(ValueError):
+        normalize_filenames(names)

@@ -4,10 +4,10 @@ import argparse
 import json
 import os
 
-from src.modules.data_managment.simulation_metadata import (
+from src.modules.data_management.simulation_metadata import (
     build_simulation_metadata,
 )
-from src.modules.simulation.distributed.worker_client import WorkerClient
+from src.modules.simulation.distributed.client.worker_client import WorkerClient
 
 
 def main() -> None:

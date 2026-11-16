@@ -15,25 +15,15 @@ class SimulationSettings:
     heartbeat_interval_seconds: float = 10.0
 
     def __post_init__(self) -> None:
-        if (
-                type(self.local_workers) is not int
-                or self.local_workers < 1
-        ):
-            raise ValueError(
-                "local_workers must be a positive integer."
-            )
+        if type(self.local_workers) is not int or self.local_workers < 1:
+            raise ValueError("local_workers must be a positive integer.")
 
         if (
-                isinstance(self.heartbeat_interval_seconds, bool)
-                or not math.isfinite(self.heartbeat_interval_seconds)
-                or self.heartbeat_interval_seconds <= 0
+            isinstance(self.heartbeat_interval_seconds, bool)
+            or not math.isfinite(self.heartbeat_interval_seconds)
+            or self.heartbeat_interval_seconds <= 0
         ):
-            raise ValueError(
-                "heartbeat_interval_seconds must be "
-                "finite and positive."
-            )
+            raise ValueError("heartbeat_interval_seconds must be finite and positive.")
 
         if self.generator_type != "v2":
-            raise ValueError(
-                "Only generator type v2 is supported."
-            )
+            raise ValueError("Only generator type v2 is supported.")

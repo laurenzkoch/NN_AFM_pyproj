@@ -1,6 +1,6 @@
 import pytest
 
-from src.modules.simulation.distributed.run_lease import (
+from src.modules.simulation.distributed.server.run_lease import (
     RunLease,
     RunLeaseBusyError,
     RunLeaseExpiredError,

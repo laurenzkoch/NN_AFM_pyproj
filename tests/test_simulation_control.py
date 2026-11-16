@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from src.config.config_mcad_parameters import MAP_SIZE
-from src.modules.data_managment.simulation_metadata import SimulationMetadata
+from src.modules.data_management.simulation_metadata import SimulationMetadata
 from src.modules.domain.reference_run import ReferenceRunResult
 from src.modules.runtime.events import EventType, PipelineEvent
 from src.modules.simulation import sim_pipeline as pipelines
@@ -137,7 +137,7 @@ def test_combinations_run_sequentially_and_reset_both_progress_levels(
         "src.modules.simulation.simulation.PATH_DATA_MCAD_RESULTS",
         tmp_path,
     )
-    calls: list[tuple[int, int]] = []
+    calls: list[int] = []
 
     def run_fake_simulation(self: simulations.MCADSimulation) -> None:
         first_csv: Path = tmp_path / "one.csv"
@@ -157,7 +157,7 @@ def test_combinations_run_sequentially_and_reset_both_progress_levels(
 
         geometry_count = sum(1 for _ in self.geometry_generator)
         count = geometry_count * len(self.operating_map)
-        calls.append((count, self.batch_size))
+        calls.append(count)
         self._report_progress("simulated", count)
 
     monkeypatch.setattr(simulations.MCADSimulation, "run", run_fake_simulation)
@@ -183,7 +183,7 @@ def test_combinations_run_sequentially_and_reset_both_progress_levels(
             value, _, _ = pipeline._queue_adapter(event)
             states.append((value, pipeline.overall_value, pipeline.max_progress_steps))
         points = math.prod(MAP_SIZE)
-        assert calls == [(points, points), (2 * points, points)]
+        assert calls == [points, 2 * points]
         assert states == [
             (0, 0, points),
             (points, 0, points),
@@ -216,7 +216,6 @@ def test_failed_future_propagates_and_reports_no_success(
     instance = simulations.MCADSimulation(
         geometry_generator=(geometry for geometry in ()),
         operating_map=np.array([[0.5, 1.0, 0.0]]),
-        batch_size=1,
         progress_queue=progress,
         log_queue=logs,
         csv_path=tmp_path / "out.csv",

@@ -69,7 +69,7 @@ class NetworkArchitecture:
             raise ValueError("network_type must be 'MLP' or 'CNN'.")
 
         if not self.layers or any(
-                type(value) is not int or value < 1 for value in self.layers
+            type(value) is not int or value < 1 for value in self.layers
         ):
             raise ValueError("Layer sizes must be positive integers.")
 
@@ -85,11 +85,11 @@ class NetworkArchitecture:
             raise ValueError("input_channels must be a positive integer.")
 
         if any(
-                current <= previous
-                for previous, current in zip(
-                    self.layers,
-                    self.layers[1:],
-                )
+            current <= previous
+            for previous, current in zip(
+                self.layers,
+                self.layers[1:],
+            )
         ):
             raise ValueError("CNN feature counts must be strictly increasing.")
 

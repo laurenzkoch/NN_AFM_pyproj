@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from src.modules.simulation.distributed.contracts import SimulationTask
-from src.modules.simulation.distributed.task_store import (
+from src.modules.simulation.distributed.server.task_store import (
     TaskConflictError,
     TaskStore,
 )

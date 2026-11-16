@@ -8,11 +8,10 @@ import optuna
 import torch
 
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
-from modules.neuronal_networks.data.tensors import (
+from src.modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
     TrainValidationTestDataTensors,
 )
-from modules.neuronal_networks.training.trainer import NNTrainer
 from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
 )
@@ -23,31 +22,73 @@ from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkType,
     checked_network_type,
 )
+from src.modules.neuronal_networks.training.trainer import NNTrainer
 
 
 class Objective:
     def __init__(
-            self,
-            data: TrainValidationTestDataTensors,
-            trainer: NNTrainer,
-            network_type: NetworkType,
-            channel_index: int,
-            search_space: NetworkSearchSpace,
-            seed: int,
-            trained_autoencoder: Conv3dAutoencoder | None = None,
+        self,
+        data: TrainValidationTestDataTensors,
+        trainer: NNTrainer,
+        network_type: NetworkType,
+        channel_index: int,
+        search_space: NetworkSearchSpace,
+        seed: int,
+        trained_autoencoder: Conv3dAutoencoder | None = None,
+        data_channel_index: int | None = None,
     ) -> None:
         if network_type not in ("MLP", "CNN"):
             raise ValueError("network_type must be 'MLP' or 'CNN'.")
 
         if type(channel_index) is not int or not 0 <= channel_index < len(
-                OUTPUT_NEURON_LIST
+            OUTPUT_NEURON_LIST
         ):
             raise ValueError("Invalid output channel index.")
 
         if network_type == "CNN" and trained_autoencoder is not None:
             raise ValueError("CNN optimization cannot receive a trained autoencoder.")
 
-        self.data: TrainValidationTestDataTensors = data
+        selected_channel_index: int = (
+            channel_index if data_channel_index is None else data_channel_index
+        )
+
+        if type(selected_channel_index) is not int or selected_channel_index < 0:
+            raise ValueError("Invalid data channel index.")
+
+        for split in (data.train, data.validation):
+            if split.map_tensor.ndim != 5:
+                raise ValueError("Expected a five-dimensional map tensor.")
+
+            if (
+                split.geometry_tensor.ndim != 2
+                or split.geometry_tensor.shape[0] != split.map_tensor.shape[0]
+            ):
+                raise ValueError(
+                    "Geometry and map tensors must describe the same machines."
+                )
+
+            if selected_channel_index >= split.map_tensor.shape[-1]:
+                raise ValueError("Data channel index is out of range.")
+
+        self.data_channel_index: int = selected_channel_index
+
+        self._train_source: MachineDataTensor = MachineDataTensor(
+            geometry_tensor=data.train.geometry_tensor.detach(),
+            map_tensor=data.train.map_tensor[
+                ...,
+                selected_channel_index : selected_channel_index + 1,
+            ].detach(),
+        )
+
+        self._validation_source: MachineDataTensor = MachineDataTensor(
+            geometry_tensor=data.validation.geometry_tensor.detach(),
+            map_tensor=data.validation.map_tensor[
+                ...,
+                selected_channel_index : selected_channel_index + 1,
+            ]
+            .detach()
+            .contiguous(),
+        )
         self.trainer: NNTrainer = trainer
         self.network_type: NetworkType = network_type
         self.channel_index: int = channel_index
@@ -67,8 +108,14 @@ class Objective:
             if tuple(self.trained_autoencoder.map_shape) != map_shape:
                 raise ValueError("The supplied CNN has an incompatible map shape.")
 
+            self.trained_autoencoder.eval()
+            self.trained_autoencoder.requires_grad_(False)
+
+            for parameter in self.trained_autoencoder.parameters():
+                parameter.grad = None
+
     def __call__(self, trial: optuna.Trial) -> float:
-        trial_seed: int = (self.seed + trial.number) % 2 ** 32
+        trial_seed: int = (self.seed + trial.number) % 2**32
         random.seed(trial_seed)
         np.random.seed(trial_seed)
         torch.manual_seed(trial_seed)
@@ -91,15 +138,18 @@ class Objective:
             input_channels=1,
         )
 
-        train_data: MachineDataTensor = self.data.train.select_channel(
-            self.channel_index
+        train_data: MachineDataTensor = MachineDataTensor(
+            geometry_tensor=self._train_source.geometry_tensor,
+            map_tensor=self._train_source.map_tensor,
         )
-        validation_data: MachineDataTensor = self.data.validation.select_channel(
-            self.channel_index
+
+        validation_data: MachineDataTensor = MachineDataTensor(
+            geometry_tensor=self._validation_source.geometry_tensor,
+            map_tensor=self._validation_source.map_tensor,
         )
         map_shape: tuple[int, ...] = tuple(train_data.map_tensor.shape[1:-1])
 
-        autoencoder: Conv3dAutoencoder | None = copy.deepcopy(self.trained_autoencoder)
+        autoencoder: Conv3dAutoencoder | None = self.trained_autoencoder
         network: MLP | Conv3dAutoencoder
 
         if architecture.network_type == "CNN":

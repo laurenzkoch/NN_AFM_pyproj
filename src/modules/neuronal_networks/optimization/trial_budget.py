@@ -2,15 +2,15 @@
 
 
 def remaining_trial_counts(
-        *,
-        target_trials: int,
-        completed_trials: int,
-        num_workers: int,
+    *,
+    target_trials: int,
+    completed_trials: int,
+    num_workers: int,
 ) -> tuple[int, ...]:
     for name, value, minimum in (
-            ("target_trials", target_trials, 0),
-            ("completed_trials", completed_trials, 0),
-            ("num_workers", num_workers, 1),
+        ("target_trials", target_trials, 0),
+        ("completed_trials", completed_trials, 0),
+        ("num_workers", num_workers, 1),
     ):
         if type(value) is not int or value < minimum:
             raise ValueError(

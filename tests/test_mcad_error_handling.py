@@ -5,18 +5,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from src.modules.process.motor_cad_processes import (
-    mcad_errors as errors,
-)
-from src.modules.process.motor_cad_processes import (
-    mcad_instance_handling as instances,
-)
-from src.modules.process.motor_cad_processes import (
-    mcad_processing as processing,
-)
-from src.modules.simulation import simulation as simulations
-from src.modules.simulation import workers
+from src.modules.integrations.motorcad import mcad_errors as errors
+from src.modules.integrations.motorcad import mcad_instance_handling as instances
+from src.modules.integrations.motorcad import mcad_processing as processing
+from src.modules.simulation.execution import workers
 from src.modules.simulation.execution.contracts import SimulationExecutor
+from src.modules.simulation.execution.lifecycle import (
+    abort_executor,
+)
 
 
 @pytest.fixture
@@ -146,7 +142,7 @@ def test_close_attempt_is_not_repeated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "src.modules.process.motor_cad_processes.mcad_processing.time.sleep",
+        "src.modules.integrations.motorcad.mcad_processing.time.sleep",
         lambda _seconds: None,
     )
 
@@ -165,7 +161,7 @@ def test_shutdown_discards_instance_even_when_close_fails(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setattr(
-        "src.modules.process.motor_cad_processes.mcad_instance_handling._mcad_instance",
+        "src.modules.integrations.motorcad.mcad_instance_handling._mcad_instance",
         processor,
     )
 
@@ -189,7 +185,7 @@ def test_strict_shutdown_reports_cleanup_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "src.modules.process.motor_cad_processes.mcad_instance_handling._mcad_instance",
+        "src.modules.integrations.motorcad.mcad_instance_handling._mcad_instance",
         processor,
     )
 
@@ -218,13 +214,13 @@ def test_worker_cleanup_failure_preserves_original_error(
     processor.execute_mcad_simulation.side_effect = original
 
     monkeypatch.setattr(
-        "src.modules.simulation.workers.mcad_instance_handling.get_mcad_instance",
+        "src.modules.simulation.execution.workers.mcad_instance_handling.get_mcad_instance",
         lambda: processor,
     )
 
     cleanup = Mock(side_effect=errors.MCADCleanupError("quit failed"))
     monkeypatch.setattr(
-        "src.modules.simulation.workers.mcad_instance_handling.shutdown_mcad_instance",
+        "src.modules.simulation.execution.workers.mcad_instance_handling.shutdown_mcad_instance",
         cleanup,
     )
 
@@ -246,22 +242,17 @@ def test_pool_cleanup_failure_is_reported(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     pool = Mock(spec=SimulationExecutor)
-    pool.abort.side_effect = RuntimeError(
-        "termination failed"
-    )
+    pool.abort.side_effect = RuntimeError("termination failed")
 
     with pytest.raises(RuntimeError, match="not confirmed"):
-        simulations.MCADSimulation._stop_pool_after_error(
+        abort_executor(
             cast(SimulationExecutor, pool),
             "batch=b1",
         )
 
     pool.abort.assert_called_once_with()
 
-    assert (
-        "Simulation executor termination failed"
-        in caplog.text
-    )
+    assert "Simulation executor termination failed" in caplog.text
     assert "batch=b1" in caplog.text
 
 
@@ -272,25 +263,24 @@ def test_instance_creation_failure_is_logged_and_propagated(
     original = errors.MCADInitializationError("instance creation failed")
 
     monkeypatch.setattr(
-        "src.modules.process.motor_cad_processes.mcad_instance_handling._mcad_instance",
+        "src.modules.integrations.motorcad.mcad_instance_handling._mcad_instance",
         None,
     )
     monkeypatch.setattr(
-        "src.modules.process.motor_cad_processes."
-        "mcad_instance_handling.setup_worker_logging",
+        "src.modules.integrations.motorcad.mcad_instance_handling.setup_worker_logging",
         Mock(),
     )
     monkeypatch.setattr(
-        "src.modules.process.motor_cad_processes."
+        "src.modules.integrations.motorcad."
         "mcad_instance_handling.protect_worker_process_tree",
         Mock(),
     )
     monkeypatch.setattr(
-        "src.modules.process.motor_cad_processes.mcad_instance_handling.Finalize",
+        "src.modules.integrations.motorcad.mcad_instance_handling.Finalize",
         Mock(),
     )
     monkeypatch.setattr(
-        "src.modules.process.motor_cad_processes.mcad_instance_handling.MCADProcessor",
+        "src.modules.integrations.motorcad.mcad_instance_handling.MCADProcessor",
         Mock(side_effect=original),
     )
 

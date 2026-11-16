@@ -1,6 +1,3 @@
-from src.config.config_nn_parameters import (
-    OUTPUT_NEURON_LIST as OUTPUT_NEURON_LIST,
-)
 D_CURRENT_DENSITY: tuple[float, float] = (-10, 0)
 Q_CURRENT_DENSITY: tuple[float, float] = (1, 25)
 # shaft_speed_norm = shaft_speed_rpm / base_speed_rpm
@@ -96,9 +93,7 @@ SIMULATION_OUTPUT_PARAMETERS: list[str] = [
 CSV_DECIMAL_PLACES: int = 12
 
 MCAD_RESULT_PARAMETERS: list[str] = (
-    SIM_IN_GEO_PARAMETERS
-    + OP_PARAMETERS
-    + SIMULATION_OUTPUT_PARAMETERS
+    SIM_IN_GEO_PARAMETERS + OP_PARAMETERS + SIMULATION_OUTPUT_PARAMETERS
 )
 
 REFERENCE_CSV_PARAMETERS: list[str] = [

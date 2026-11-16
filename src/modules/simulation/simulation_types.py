@@ -27,9 +27,7 @@ class OperatingPoint:
             "ReferenceKeFundamental": (
                 self.reference.back_emf_constant_ll_peak_vs_per_rad
             ),
-            "ReferencePeakBackEMFPhase": (
-                self.reference.peak_back_emf_phase_v
-            ),
+            "ReferencePeakBackEMFPhase": (self.reference.peak_back_emf_phase_v),
             "BaseSpeedRPM": self.base_speed_rpm,
             "ShaftSpeedNorm": self.shaft_speed_norm,
         }

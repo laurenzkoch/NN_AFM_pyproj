@@ -1,5 +1,5 @@
 from src.config.config_mcad_parameters import DEFAULT_VALUES
-from src.modules.process.motor_cad_processes.mcad_processing import (
+from src.modules.integrations.motorcad.mcad_processing import (
     test_boundary_conditions,
 )
 from src.modules.simulation.generators.machine_generator import (
@@ -38,8 +38,8 @@ def main() -> None:
             }
 
             if not test_boundary_conditions(
-                    list(parameters),
-                    list(parameters.values()),
+                list(parameters),
+                list(parameters.values()),
             ):
                 rejected_geometries += 1
                 print(f"Boundary check failed: {parameters}")

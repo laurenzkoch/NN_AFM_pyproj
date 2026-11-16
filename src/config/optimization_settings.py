@@ -3,22 +3,15 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from src.config.training_settings import TrainingSettings
 from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkType,
 )
 
 
 @dataclass(frozen=True, slots=True)
-class TrainingSettings:
-    learning_rate: float = 1e-3
-    weight_decay: float = 0
-    num_epochs: int = 2000
-    patience: int = 50
-
-
-@dataclass(frozen=True, slots=True)
 class OptimizationSettings:
-    training_csv: str = ""
+    training_csvs: tuple[str, ...] = ()
     network_type: NetworkType = "MLP"
 
     trials_per_worker: int = 4000
@@ -38,6 +31,4 @@ class OptimizationSettings:
     autoencoders: Path | None = None
     resume_studies: tuple[tuple[str, str], ...] = ()
 
-    training: TrainingSettings = field(
-        default_factory=TrainingSettings
-    )
+    training: TrainingSettings = field(default_factory=TrainingSettings)

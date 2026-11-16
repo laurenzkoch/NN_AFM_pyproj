@@ -7,7 +7,7 @@ from src.config.config_mcad_parameters import (
     REFERENCE_SPEED_RPM,
 )
 from src.modules.domain.reference_run import ReferenceRunResult
-from src.modules.process.motor_cad_processes import mcad_processing
+from src.modules.integrations.motorcad import mcad_processing
 
 type ReferenceProcessor = tuple[
     mcad_processing.MCADProcessor,

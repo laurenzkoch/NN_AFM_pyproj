@@ -4,12 +4,12 @@ from pathlib import Path
 import pytest
 
 from src.modules.simulation.distributed.contracts import SimulationTask
-from src.modules.simulation.distributed.run_lease import RunLease
-from src.modules.simulation.distributed.task_store import (
+from src.modules.simulation.distributed.server.run_lease import RunLease
+from src.modules.simulation.distributed.server.task_store import (
     TaskConflictError,
     TaskStore,
 )
-from src.modules.simulation.distributed.worker_runtime import WorkerRuntime
+from src.modules.simulation.distributed.server.worker_runtime import WorkerRuntime
 
 RUN_ID = "a" * 32
 FINGERPRINT = "b" * 64
@@ -40,6 +40,7 @@ def test_expiry_stops_worker_and_cancels_queued_task(
     )
 
     with ThreadPoolExecutor(max_workers=1) as executor:
+
         def stop_processes() -> None:
             stops.append(True)
 

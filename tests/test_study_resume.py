@@ -2,7 +2,7 @@ from copy import deepcopy
 
 import pytest
 
-from src.modules.data_managment.experiment_utils import canonical_hash
+from src.modules.data_management.hashing import canonical_hash
 from src.modules.neuronal_networks.optimization.study_resume import (
     validate_resume_config,
 )

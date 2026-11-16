@@ -10,7 +10,7 @@ from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties, findfont
 from matplotlib.layout_engine import ConstrainedLayoutEngine
 
-from src.modules.neuronal_networks.model_data_io.evaluation_io import EvaluationBundle
+from src.modules.neuronal_networks.evaluation.export import EvaluationBundle
 from src.modules.neuronal_networks.model_data_io.model_paths import (
     resolve_model_directory,
 )

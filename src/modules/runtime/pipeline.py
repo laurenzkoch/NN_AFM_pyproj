@@ -9,7 +9,6 @@ from threading import Lock, Thread
 from typing import Protocol
 
 from src.config.config_logging import setup_main_logging
-from src.modules.process.resources import determine_number_of_kernels
 from src.modules.runtime.cancellation import (
     CancellationToken,
     PipelineCancelledError,
@@ -19,6 +18,7 @@ from src.modules.runtime.contracts import (
     PipelineUIFactory,
 )
 from src.modules.runtime.events import EventType, PipelineEvent
+from src.modules.runtime.processes.resources import determine_number_of_kernels
 from src.modules.runtime.progress_timing import (
     ProgressTiming,
     format_duration,
@@ -33,10 +33,10 @@ class PipelineService(Protocol):
 
 class MyPipeline:
     def __init__(
-            self,
-            service_name: str,
-            num_kernel: int = 1,
-            ui_factory: PipelineUIFactory | None = None,
+        self,
+        service_name: str,
+        num_kernel: int = 1,
+        ui_factory: PipelineUIFactory | None = None,
     ) -> None:
         self._used = False
         self._start_lock = Lock()
@@ -95,6 +95,8 @@ class MyPipeline:
         root_logger = logging.getLogger()
         saved_handlers = list(root_logger.handlers)
         saved_level = root_logger.level
+        original_error: BaseException | None = None
+
         try:
             self.queue_listener = setup_main_logging(self.log_queue)
 
@@ -107,9 +109,23 @@ class MyPipeline:
             service_thread.start()
             self._poll_queue()
             ui.run_ui()
+
+        except BaseException as error:
+            original_error = error
+            self.request_cancel()
+            raise
+
         finally:
             try:
-                self._wait_for_thread()
+                self._wait_for_thread(
+                    raise_service_error=(original_error is None),
+                )
+
+                if original_error is not None and self.service_exception is not None:
+                    original_error.add_note(
+                        f"Service stopped with: {self.service_exception!r}"
+                    )
+
             finally:
                 try:
                     if self.ui is not None:
@@ -182,7 +198,11 @@ class MyPipeline:
                 )
             )
 
-    def _wait_for_thread(self) -> None:
+    def _wait_for_thread(
+        self,
+        *,
+        raise_service_error: bool = True,
+    ) -> None:
         thread = self.service_thread
         if thread is not None and thread.ident is not None:
             while thread.is_alive():
@@ -193,7 +213,7 @@ class MyPipeline:
                         self.progress_queue.get_nowait()
                     except queue.Empty:
                         break
-        if self.service_exception is not None:
+        if self.service_exception is not None and raise_service_error:
             raise self.service_exception
 
     def _queue_adapter(self, event: PipelineEvent) -> tuple[int, str, bool]:
@@ -208,9 +228,7 @@ class MyPipeline:
         thread = self.service_thread
 
         if ui is None or thread is None:
-            raise RuntimeError(
-                "GUI und Servicethread are not initialized."
-            )
+            raise RuntimeError("GUI und Servicethread are not initialized.")
 
         saw_empty = False
 
@@ -226,9 +244,7 @@ class MyPipeline:
                 and event.outcome == "final_training_started"
             ):
                 if event.max_steps is None:
-                    raise ValueError(
-                        "Final training requires a channel count."
-                    )
+                    raise ValueError("Final training requires a channel count.")
 
                 self._training_timing = ProgressTiming(event.max_steps)
 
@@ -239,9 +255,7 @@ class MyPipeline:
                 training_timing = self._training_timing
 
                 if training_timing is None:
-                    raise RuntimeError(
-                        "Final training timing was not started."
-                    )
+                    raise RuntimeError("Final training timing was not started.")
 
                 training_timing.advance(event.increment)
 
@@ -257,21 +271,20 @@ class MyPipeline:
 
             timing = self._timing
 
-            if (
-                    timing is not None
-                    and event.event_type == EventType.PROGRESS
-            ):
+            if timing is not None and event.event_type == EventType.PROGRESS:
                 if event.outcome in (
-                        "simulated",
-                        "dropped",
-                        "existing",
-                        "copied",
-                        "trial_completed",
-                        "trials_restored",
+                    "simulated",
+                    "dropped",
+                    "existing",
+                    "copied",
+                    "trial_completed",
+                    "training_channel_completed",
+                    "trials_restored",
                 ):
                     timing.advance(
                         event.increment,
-                        credited=event.outcome in (
+                        credited=event.outcome
+                        in (
                             "dropped",
                             "existing",
                             "copied",
@@ -288,9 +301,7 @@ class MyPipeline:
                 if timing is not None:
                     timing.stop()
 
-            self._terminal_received = (
-                    self._terminal_received or terminal
-            )
+            self._terminal_received = self._terminal_received or terminal
 
         if not ui.close_requested:
             text = self._last_ui_text
@@ -309,10 +320,7 @@ class MyPipeline:
                 elif self._training_timing is not None:
                     training_timing = self._training_timing
 
-                    if (
-                        training_timing.completed_units
-                        == training_timing.total_units
-                    ):
+                    if training_timing.completed_units == training_timing.total_units:
                         remaining = "Final phase underway"
                     else:
                         estimate = training_timing.remaining_seconds
@@ -320,16 +328,10 @@ class MyPipeline:
                         remaining = (
                             "is calculated (finales Training)"
                             if estimate is None
-                            else (
-                                f"{format_duration(estimate)} "
-                                "(finales Training)"
-                            )
+                            else (f"{format_duration(estimate)} (finales Training)")
                         )
 
-                elif (
-                        timing.completed_units
-                        == timing.total_units
-                ):
+                elif timing.completed_units == timing.total_units:
                     remaining = "Final phase underway"
 
                 else:
@@ -353,11 +355,7 @@ class MyPipeline:
                 overall_value=self.overall_value,
             )
 
-        if (
-                self._terminal_received
-                and not thread.is_alive()
-                and saw_empty
-        ):
+        if self._terminal_received and not thread.is_alive() and saw_empty:
             ui.mark_finished()
             return
 

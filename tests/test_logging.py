@@ -86,8 +86,15 @@ def test_all_phases_and_worker_use_exactly_one_file(
 
         console_output = capsys.readouterr()
 
-        assert "WORKER_DEBUG_TEST" not in console_output.err
-        assert "WORKER_INFO_TEST" in console_output.err
+        console_error: object = console_output.err
+
+        assert isinstance(
+            console_error,
+            str,
+        )
+
+        assert "WORKER_DEBUG_TEST" not in console_error
+        assert "WORKER_INFO_TEST" in console_error
         assert not list(tmp_path.glob("*_info.txt"))
         assert not list(tmp_path.glob("*_error.txt"))
     finally:

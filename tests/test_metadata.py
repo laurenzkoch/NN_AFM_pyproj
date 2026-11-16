@@ -12,9 +12,9 @@ from src.config.config_mcad_parameters import (
     CSV_PARAMETERS,
     REFERENCE_SPEED_RPM,
 )
-from src.modules.data_managment import simulation_metadata as module
-from src.modules.data_managment.experiment_utils import canonical_hash, file_sha256
-from src.modules.data_managment.simulation_metadata import SimulationMetadata
+from src.modules.data_management import simulation_metadata as module
+from src.modules.data_management.hashing import canonical_hash, file_sha256
+from src.modules.data_management.simulation_metadata import SimulationMetadata
 
 
 def legacy_csv(path: Path) -> None:
@@ -180,15 +180,15 @@ def test_metadata_builder_does_not_hash_python_files(
         return "synthetic-test"
 
     monkeypatch.setattr(
-        "src.modules.data_managment.simulation_metadata.file_sha256",
+        "src.modules.data_management.simulation_metadata.file_sha256",
         fake_file_hash,
     )
     monkeypatch.setattr(
-        "src.modules.data_managment.simulation_metadata.version",
+        "src.modules.data_management.simulation_metadata.version",
         fake_version,
     )
     monkeypatch.setattr(
-        "src.modules.data_managment.simulation_metadata.MCAD_DEPENDENCY_FILES",
+        "src.modules.data_management.simulation_metadata.MCAD_DEPENDENCY_FILES",
         (),
     )
 

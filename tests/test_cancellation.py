@@ -8,21 +8,23 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from src.modules.data_managment.simulation_metadata import SimulationMetadata
+from src.modules.data_management.simulation_metadata import SimulationMetadata
 from src.modules.domain.reference_run import ReferenceRunResult
-from modules.neuronal_networks.data.tensors import TrainValidationTestDataTensors
-from modules.neuronal_networks.training.trainer import NNTrainer
+from src.modules.neuronal_networks.data.tensors import TrainValidationTestDataTensors
 from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkSearchSpace,
 )
-from src.modules.neuronal_networks.optimization.optimizer import NNOptimizer
+from src.modules.neuronal_networks.optimization.worker_runner import (
+    OptimizationWorkerRunner,
+)
+from src.modules.neuronal_networks.training.trainer import NNTrainer
 from src.modules.runtime.cancellation import (
     CancellationToken,
     PipelineCancelledError,
 )
 from src.modules.runtime.events import PipelineEvent
 from src.modules.simulation import simulation as simulations
-from src.modules.simulation import workers
+from src.modules.simulation.execution import workers
 
 type WorkerResult = tuple[list[float] | None, bool] | ReferenceRunResult | None
 
@@ -82,7 +84,7 @@ def test_simulation_cancellation_kills_pool_and_stops_batches(
             log_context: str = "",
         ) -> WorkerFuture:
 
-            assert "batch=" in log_context
+            assert "simulation=" in log_context
             assert "geometry=" in log_context
             assert "task=" in log_context
 
@@ -144,7 +146,7 @@ def test_simulation_cancellation_kills_pool_and_stops_batches(
         return set(), future_set
 
     monkeypatch.setattr(
-        "src.modules.simulation.simulation.ProcessPoolExecutor",
+        "src.modules.simulation.execution.local_executor.ProcessPoolExecutor",
         FakePool,
     )
     monkeypatch.setattr(
@@ -161,7 +163,6 @@ def test_simulation_cancellation_kills_pool_and_stops_batches(
     instance = simulations.MCADSimulation(
         geometry_generator=geometries,
         operating_map=np.array([[0.5, 3.0, -4.0]]),
-        batch_size=1,
         progress_queue=progress,
         log_queue=logs,
         csv_path=tmp_path / "cancelled.csv",
@@ -188,9 +189,7 @@ def test_simulation_cancellation_kills_pool_and_stops_batches(
     unfinished = [future for future in submitted if not future.done()]
 
     assert len(unfinished) == 1
-    assert len(
-        instance.csv_path.read_text(encoding="utf-8").splitlines()
-    ) == 1
+    assert len(instance.csv_path.read_text(encoding="utf-8").splitlines()) == 1
 
 
 def test_optimizer_cancellation_cleans_up_all_started_workers(
@@ -239,22 +238,13 @@ def test_optimizer_cancellation_cleans_up_all_started_workers(
     created: list[FakeProcess] = []
 
     monkeypatch.setattr(
-        "src.modules.neuronal_networks.optimization.optimizer.Process",
+        "src.modules.neuronal_networks.optimization.worker_runner.Process",
         FakeProcess,
-    )
-    monkeypatch.setattr(
-        "src.modules.neuronal_networks.optimization.optimizer.PATH_DATA",
-        tmp_path,
-    )
-    monkeypatch.setattr(
-        "src.modules.neuronal_networks.optimization.optimizer."
-        "NNOptimizer._experiment_config",
-        lambda _self: {"test": True},
     )
 
     progress, logs = event_queues
 
-    optimizer: NNOptimizer = NNOptimizer(
+    runner = OptimizationWorkerRunner(
         data=tensor_data,
         progress_queue=progress,
         log_queue=logs,
@@ -266,19 +256,19 @@ def test_optimizer_cancellation_cleans_up_all_started_workers(
             max_num_units_per_layer=4,
             unit_step=4,
         ),
-        num_workers=2,
-        n_trials=1,
+        study_name="cancelled-worker-test",
+        journal_path=tmp_path / "cancelled.journal",
+        seed=42,
         cancellation=token,
     )
 
     with pytest.raises(PipelineCancelledError):
-        optimizer._run_workers((1, 1))
+        runner.run((1, 1))
 
     assert len(created) == 2
     assert all(process.pid is not None for process in created)
     assert all(not process.is_alive() for process in created)
     assert all(process.closed for process in created)
-    assert optimizer.channel_result is None
 
 
 def test_requested_cancellation_prevents_pool_creation(
@@ -302,7 +292,7 @@ def test_requested_cancellation_prevents_pool_creation(
     pool_factory = Mock()
 
     monkeypatch.setattr(
-        "src.modules.simulation.simulation.ProcessPoolExecutor",
+        "src.modules.simulation.execution.local_executor.ProcessPoolExecutor",
         pool_factory,
     )
 
@@ -314,7 +304,6 @@ def test_requested_cancellation_prevents_pool_creation(
     instance = simulations.MCADSimulation(
         geometry_generator=({"Stator_Bore": value} for value in (70.0, 71.0)),
         operating_map=np.array([[0.5, 3.0, -4.0]]),
-        batch_size=1,
         progress_queue=progress,
         log_queue=logs,
         csv_path=tmp_path / "not_started.csv",

@@ -34,8 +34,8 @@ class LambdaDefinition:
 
 
 def _lambda_metadata(
-        column: str,
-        formula: str,
+    column: str,
+    formula: str,
 ) -> dict[str, LambdaDefinition]:
     return {
         "definition": LambdaDefinition(
@@ -125,7 +125,7 @@ class LambdaValues:
             value: float = getattr(self, item.name)
 
             if isinstance(value, bool) or not isinstance(
-                    value, (int, float, np.integer, np.floating)
+                value, (int, float, np.integer, np.floating)
             ):
                 raise TypeError(f"{item.name} must be a real number.")
 
@@ -221,23 +221,23 @@ class LambdaValues:
 
 
 def geometry_from_lambdas(
-        lambdas: LambdaValues,
-        *,
-        airgap: float,
-        stator_bore: float,
-        slot_number: int,
-        pole_number: int,
+    lambdas: LambdaValues,
+    *,
+    airgap: float,
+    stator_bore: float,
+    slot_number: int,
+    pole_number: int,
 ) -> dict[str, float]:
     """Calculate geometry dimensions from lambda values and base dimensions."""
     if not isinstance(lambdas, LambdaValues):
         raise TypeError("lambdas must be a LambdaValues instance.")
 
     for name, value in (
-            ("airgap", airgap),
-            ("stator_bore", stator_bore),
+        ("airgap", airgap),
+        ("stator_bore", stator_bore),
     ):
         if isinstance(value, bool) or not isinstance(
-                value, (int, float, np.integer, np.floating)
+            value, (int, float, np.integer, np.floating)
         ):
             raise TypeError(f"{name} must be a real number.")
 
@@ -245,8 +245,8 @@ def geometry_from_lambdas(
             raise ValueError(f"{name} must be finite and strictly positive.")
 
     for name, count in (
-            ("slot_number", slot_number),
-            ("pole_number", pole_number),
+        ("slot_number", slot_number),
+        ("pole_number", pole_number),
     ):
         if type(count) is not int or count < 1:
             raise ValueError(f"{name} must be a positive integer.")
@@ -305,8 +305,8 @@ def geometry_from_lambdas(
 
     d_mean = (d_sa + d_si) / 2
     l_s = (
-            d_s
-            + lambdas.lambda_8_stator_back_iron_pitch_ratio * math.pi * d_mean / pole_number
+        d_s
+        + lambdas.lambda_8_stator_back_iron_pitch_ratio * math.pi * d_mean / pole_number
     )
     l_r = l_pm / lambdas.lambda_9_magnet_rotor_length_ratio
 
@@ -353,7 +353,7 @@ def lambdas_from_geometry(
         value = geometry[name]
 
         if isinstance(value, bool) or not isinstance(
-                value, (int, float, np.integer, np.floating)
+            value, (int, float, np.integer, np.floating)
         ):
             raise TypeError(f"{name} must be a real number.")
 
@@ -401,24 +401,24 @@ def lambdas_from_geometry(
         lambda_1_diameter_ratio=d_si / d_sa,
         lambda_2_magnet_arc_ratio=values["Magnet_Arc_[ED]"] / 180,
         lambda_3_airgap_magnet_length_ratio=(
-                values["Airgap"] / values["Magnet_Length"]
+            values["Airgap"] / values["Magnet_Length"]
         ),
         lambda_4_slot_width_pitch_ratio=(
-                values["Slot_Number"] * b_s / (math.pi * d_si)
+            values["Slot_Number"] * b_s / (math.pi * d_si)
         ),
         lambda_5_slot_width_depth_ratio=b_s / d_s,
         lambda_6_magnet_radial_ratio=h_pm / radial_width,
         lambda_7_embed_remaining_width_ratio=(
-                values["Magnet_Embed_Depth"] / remaining_width
+            values["Magnet_Embed_Depth"] / remaining_width
         ),
         lambda_8_stator_back_iron_pitch_ratio=(
-                2
-                * values["Pole_Number"]
-                * (values["Stator_Lam_Length"] - d_s)
-                / (math.pi * (d_sa + d_si))
+            2
+            * values["Pole_Number"]
+            * (values["Stator_Lam_Length"] - d_s)
+            / (math.pi * (d_sa + d_si))
         ),
         lambda_9_magnet_rotor_length_ratio=(
-                values["Magnet_Length"] / values["Rotor_Lam_Length"]
+            values["Magnet_Length"] / values["Rotor_Lam_Length"]
         ),
         lambda_10_slot_opening_width_ratio=values["Slot_Opening"] / b_s,
         lambda_11_tooth_tip_depth_ratio=values["Tooth_Tip_Depth"] / d_s,

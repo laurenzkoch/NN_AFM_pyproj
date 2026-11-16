@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from src.modules.data_managment.experiment_utils import (
+from src.modules.data_management.hashing import (
     canonical_hash,
 )
-from src.modules.data_managment.simulation_metadata import (
+from src.modules.data_management.simulation_metadata import (
     SimulationMetadata,
     metadata_path,
     migrate_simulation_metadata,

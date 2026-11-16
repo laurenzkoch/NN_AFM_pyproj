@@ -6,31 +6,66 @@ import pytest
 import torch
 
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
-from src.modules.data_managment.experiment_utils import (
-    file_sha256,
+from src.modules.data_management.hashing import file_sha256
+from src.modules.neuronal_networks.data.features import (
+    prepare_features,
+)
+from src.modules.neuronal_networks.data.identity import (
     require_disjoint_split_ids,
 )
-from modules.neuronal_networks.data.loading import DataLoader
-from src.modules.neuronal_networks.testing import calc_mse, calc_r_squared_report
+from src.modules.neuronal_networks.data.loading import DataLoader
+from src.modules.neuronal_networks.data.splitting import (
+    split_training_validation_indices,
+)
+from src.modules.neuronal_networks.evaluation.metrics import (
+    calc_mse,
+    calc_r_squared_report,
+)
 from tests.conftest import make_frame, write_frame
 
 
-def test_seven_channel_metrics_and_constant_reference() -> None:
-    reference = torch.arange(4, dtype=torch.float64).reshape(4, 1).repeat(1, 7)
-    assert calc_mse(reference, reference) == 0
-    assert calc_r_squared_report(reference, reference).mean == 1
-    prediction = reference + torch.arange(7, dtype=torch.float64) / 10
-    assert calc_mse(reference, prediction) == pytest.approx(0.13)
+def test_configured_channel_metrics_and_constant_reference() -> None:
+    channel_count: int = len(OUTPUT_NEURON_LIST)
+
+    reference = (
+        torch.arange(4, dtype=torch.float64).reshape(4, 1).repeat(1, channel_count)
+    )
+
+    assert calc_mse(reference, reference) == 0.0
+    assert calc_r_squared_report(reference, reference).mean == 1.0
+
+    offsets = (
+        torch.arange(
+            channel_count,
+            dtype=torch.float64,
+        )
+        / 10.0
+    )
+
+    prediction = reference + offsets
+
+    expected_mse: float = (
+        sum((index / 10.0) ** 2 for index in range(channel_count)) / channel_count
+    )
+
+    # Die Referenzwerte 0, 1, 2, 3 haben eine Populationsvarianz von 1.25.
+    expected_r_squared: float = 1.0 - expected_mse / 1.25
+
+    assert calc_mse(reference, prediction) == pytest.approx(expected_mse)
+
     report = calc_r_squared_report(reference, prediction)
-    assert report.mean == pytest.approx(0.896)
-    assert len(report.per_channel) == 7
-    reference[:, 0] = 0
+
+    assert report.mean == pytest.approx(expected_r_squared)
+    assert len(report.per_channel) == channel_count
+
+    reference[:, 0] = 0.0
+
     assert calc_r_squared_report(reference, prediction).mean is None
 
 
 @pytest.mark.parametrize("problem", ["shape", "nan", "inf", "empty"])
 def test_metrics_reject_invalid_inputs(problem: str) -> None:
-    reference = torch.ones((4, 7))
+    reference = torch.ones((4, len(OUTPUT_NEURON_LIST)))
     prediction = reference.clone()
     if problem == "shape":
         prediction = prediction[:, :1]
@@ -49,7 +84,10 @@ def test_loader_normalizes_using_training_only_and_preserves_sources(
     tmp_path: Path,
 ) -> None:
     frame = make_frame()
-    _, validation_indices = DataLoader._split_indices(6, 0.2)
+    _, validation_indices = split_training_validation_indices(
+        6,
+        validation_fraction=0.2,
+    )
     validation_id = int(validation_indices[0])
     frame.loc[frame["Stator_Bore"] == 70 + validation_id, OUTPUT_NEURON_LIST] = (
         1_000_000.0
@@ -103,7 +141,7 @@ def test_zero_denominators_are_rejected(column: str) -> None:
     frame = make_frame(1)
     frame.loc[0, column] = 0.0
     with pytest.raises(ValueError, match="strictly positive"):
-        DataLoader._recalculate_data(frame)
+        prepare_features(frame)
 
 
 def test_incomplete_machine_is_removed_as_a_whole(tmp_path: Path) -> None:

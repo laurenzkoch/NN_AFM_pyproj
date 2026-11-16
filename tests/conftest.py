@@ -9,11 +9,18 @@ from multiprocessing import get_context
 from multiprocessing.queues import Queue as ProcessQueue
 from pathlib import Path
 from types import ModuleType
-from typing import NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 import pandas as pd
 import pytest
 import torch
+
+from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
+
+if TYPE_CHECKING:
+    from src.modules.neuronal_networks.models.autoencoder_collection import (
+        AutoencoderCollection,
+    )
 
 
 def _forbid_external_start(
@@ -23,25 +30,23 @@ def _forbid_external_start(
     raise AssertionError("Automatische Tests dürfen MotorCAD/Tk nicht starten.")
 
 
-# Nur die externen Grenzen werden ersetzt. Die Projektlogik bleibt echt.
-# Auch mit installiertem SDK darf ein Test keine Lizenz/Instanz anfordern.
-try:
-    sdk = importlib.import_module("ansys.motorcad.core")
-except ModuleNotFoundError as exc:
-    if exc.name not in {"ansys", "ansys.motorcad", "ansys.motorcad.core"}:
-        raise
-    ansys = ModuleType("ansys")
-    motorcad = ModuleType("ansys.motorcad")
-    sdk = ModuleType("ansys.motorcad.core")
-    setattr(ansys, "motorcad", motorcad)
-    setattr(motorcad, "core", sdk)
-    sys.modules.update(
-        {
-            "ansys": ansys,
-            "ansys.motorcad": motorcad,
-            "ansys.motorcad.core": sdk,
-        }
-    )
+# Automatische Tests verwenden eine SDK-Testgrenze und importieren
+# das echte Motor-CAD-SDK nicht.
+# Reale Integration wird mit tests.manual geprüft.
+ansys = ModuleType("ansys")
+motorcad = ModuleType("ansys.motorcad")
+sdk = ModuleType("ansys.motorcad.core")
+
+setattr(ansys, "motorcad", motorcad)
+setattr(motorcad, "core", sdk)
+
+sys.modules.update(
+    {
+        "ansys": ansys,
+        "ansys.motorcad": motorcad,
+        "ansys.motorcad.core": sdk,
+    }
+)
 
 setattr(sdk, "MotorCAD", _forbid_external_start)
 setattr(sdk, "set_motorcad_exe", _forbid_external_start)
@@ -65,20 +70,19 @@ from src.config.config_mcad_parameters import (  # noqa: E402
     MAP_SIZE,
     REFERENCE_SPEED_RPM,
 )
-from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
-from src.modules.data_managment.experiment_utils import canonical_hash  # noqa: E402
-from src.modules.data_managment.map_grid import MapGrid  # noqa: E402
-from src.modules.data_managment.simulation_metadata import (  # noqa: E402
+from src.modules.data_management.hashing import canonical_hash  # noqa: E402
+from src.modules.data_management.map_grid import MapGrid  # noqa: E402
+from src.modules.data_management.simulation_metadata import (  # noqa: E402
     SimulationMetadata,
     SimulationPayload,
     write_metadata,
 )
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION  # noqa: E402
-from modules.neuronal_networks.data.tensors import (  # noqa: E402
+from src.modules.neuronal_networks.data.loading import DataLoader  # noqa E402
+from src.modules.neuronal_networks.data.tensors import (  # noqa: E402
     MachineDataTensor,
     TrainValidationTestDataTensors,
 )
-from modules.neuronal_networks.data.loading import DataLoader  # noqa E402
 from src.modules.runtime.events import PipelineEvent  # noqa: E402
 
 
@@ -162,9 +166,8 @@ def make_frame(
                     # the corresponding RMS current densities.
                     peak_current = math.sqrt(2.0) * current_density
 
-                    row = {
-                        name: float(DEFAULT_VALUES.get(name, 1.0))
-                        for name in CSV_PARAMETERS
+                    row: dict[str, float] = {
+                        name: DEFAULT_VALUES.get(name, 1.0) for name in CSV_PARAMETERS
                     }
 
                     row.update(
@@ -233,4 +236,41 @@ def tensor_data() -> TrainValidationTestDataTensors:
             "test": (),
         },
         source_hashes={"synthetic.csv": "a" * 64},
+    )
+
+
+@pytest.fixture
+def trained_cnns(
+    tensor_data: TrainValidationTestDataTensors,
+) -> AutoencoderCollection:
+    from src.modules.neuronal_networks.models.autoencoder import (
+        Conv3dAutoencoder,
+    )
+    from src.modules.neuronal_networks.training.autoencoder_collection import (
+        AutoencoderCollectionTrainer,
+    )
+    from src.modules.neuronal_networks.training.trainer import (
+        NNTrainer,
+    )
+
+    torch.manual_seed(4)
+
+    models = tuple(
+        Conv3dAutoencoder(
+            latent_dim=2,
+            features=(2,),
+            map_shape=tuple(tensor_data.train.map_tensor.shape[1:-1]),
+        )
+        for _ in OUTPUT_NEURON_LIST
+    )
+
+    return AutoencoderCollectionTrainer(
+        NNTrainer(
+            num_epochs=2,
+            patience=1,
+        )
+    ).fit(
+        models,
+        tensor_data,
+        copy_models=False,
     )
