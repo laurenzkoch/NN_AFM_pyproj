@@ -115,17 +115,14 @@ class WorkerRuntime:
             task_id = task["task_id"]
 
             try:
-                if self._lease is not None:
-                    if task.get("run_id") != self._lease.run_id:
-                        raise ValueError(
-                            "Queued task has no matching controller lease."
-                        )
+                if self._lease is not None and task.get("run_id") != self._lease.run_id:
+                    raise ValueError("Queued task has no matching controller lease.")
 
                 future = self.executor.submit(
                     execute_simulation_task,
                     task,
                 )
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 # Mark the claimed task as failed if dispatch raises.
                 self._record_failure(task_id, error)
                 break
 
@@ -153,7 +150,7 @@ class WorkerRuntime:
                 if result["outcome"] not in ("completed", "rejected"):
                     raise ValueError("Process result has an invalid outcome.")
 
-            except BaseException as error:
+            except BaseException as error:  # noqa: BLE001 # Persist any exception carried by the worker future.
                 self._record_failure(task_id, error)
 
             else:
@@ -221,13 +218,12 @@ class WorkerRuntime:
             if not self._accept_jobs or self.last_error is not None:
                 raise TaskConflictError("Worker execution is paused.")
 
-            if self._lease is not None:
-                if (
-                    task.get("run_id") is None
-                    or task.get("run_id") != self._lease.run_id
-                    or self._lease.expired_run_id() is not None
-                ):
-                    raise TaskConflictError("A valid controller heartbeat is required.")
+            if self._lease is not None and (
+                task.get("run_id") is None
+                or task.get("run_id") != self._lease.run_id
+                or self._lease.expired_run_id() is not None
+            ):
+                raise TaskConflictError("A valid controller heartbeat is required.")
 
             return self.task_store.register(task)
 
@@ -235,9 +231,8 @@ class WorkerRuntime:
         run_id = parse_run_id(run_id)
 
         with self._control_lock:
-            if self._lease is not None:
-                if self._lease.run_id not in (None, run_id):
-                    raise TaskConflictError("Cannot cancel another controller's run.")
+            if self._lease is not None and self._lease.run_id not in (None, run_id):
+                raise TaskConflictError("Cannot cancel another controller's run.")
 
             if self._stop_processes is None:
                 raise RuntimeError("Process termination is not configured.")

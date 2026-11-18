@@ -64,7 +64,7 @@ class ResultCache:
                 for _ in self._rows(path):
                     pass
 
-            except (OSError, ValueError, KeyError, csv.Error) as error:
+            except (OSError, ValueError, TypeError, KeyError, csv.Error) as error:
                 logger.warning("Skip result source %s: %s", path.name, error)
                 continue
 

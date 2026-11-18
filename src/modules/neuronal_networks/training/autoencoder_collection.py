@@ -16,6 +16,7 @@ from src.modules.neuronal_networks.models.autoencoder_collection import (
     AutoencoderCollection,
 )
 from src.modules.neuronal_networks.models.mlp import MLP
+from src.modules.neuronal_networks.training.losses import TargetScale
 from src.modules.neuronal_networks.training.resources import (
     release_training_resources,
 )
@@ -118,6 +119,11 @@ class AutoencoderCollectionTrainer:
                     train_data=data.train.select_channel(channel_index),
                     validation_data=data.validation.select_channel(channel_index),
                     trained_autoencoder=None,
+                    target_scale=TargetScale.from_channel(
+                        data.target_minimum,
+                        data.target_denominator,
+                        channel_index,
+                    ),
                     cancellation=cancellation,
                 )
             finally:

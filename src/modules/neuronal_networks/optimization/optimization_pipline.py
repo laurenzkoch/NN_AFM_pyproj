@@ -2,6 +2,7 @@ import logging
 
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.config.config_paths import PATH_TRAINING_DATA
+from src.config.training_settings import LossFunction
 from src.modules.neuronal_networks.data.loading import DataLoader
 from src.modules.neuronal_networks.data.tensors import TrainValidationTestDataTensors
 from src.modules.neuronal_networks.models.autoencoder_collection import (
@@ -45,6 +46,8 @@ class OptimizationPipline(MyPipeline):
         autoencoders: AutoencoderCollection | None = None,
         ui_factory: PipelineUIFactory | None = None,
         resume_studies: dict[str, str] | None = None,
+        point_batch_size: int | None = None,
+        loss_function: LossFunction = "mse",
     ) -> None:
         validate_search_settings(
             search_space.max_num_layers,
@@ -59,12 +62,21 @@ class OptimizationPipline(MyPipeline):
 
         if network_type == "CNN" and autoencoders is not None:
             raise ValueError("CNN optimization cannot receive trained autoencoders.")
+        if point_batch_size is not None:
+            if type(point_batch_size) is not int or point_batch_size < 1:
+                raise ValueError("Point batch size must be a positive integer.")
+
+            if network_type != "MLP" or autoencoders is not None:
+                raise ValueError(
+                    "Pointwise optimization requires MLP without autoencoders."
+                )
 
         trainer: NNTrainer = NNTrainer(
             learning_rate=learning_rate,
             weight_decay=weight_decay,
             num_epochs=num_epochs,
             patience=patience,
+            loss_function=loss_function,
         )
 
         super().__init__(
@@ -74,11 +86,20 @@ class OptimizationPipline(MyPipeline):
         )
 
         try:
+            excluded_test_machine_ids: set[str] = set()
+
+            if autoencoders is not None:
+                for split_name in ("train", "validation"):
+                    excluded_test_machine_ids.update(
+                        autoencoders.split_machine_ids.get(split_name, ())
+                    )
+
             self.data: TrainValidationTestDataTensors = DataLoader(
                 PATH_TRAINING_DATA
             ).load_many(
                 training_filenames=training_filenames,
                 test_filenames=tuple(test_filenames),
+                excluded_test_machine_ids=excluded_test_machine_ids,
             )
 
             if autoencoders is not None:
@@ -110,6 +131,7 @@ class OptimizationPipline(MyPipeline):
                 worker_timeout_seconds=worker_timeout_seconds,
                 autoencoders=autoencoders,
                 resume_studies=dict(resume_studies or {}),
+                point_batch_size=point_batch_size,
             )
 
         except BaseException:
@@ -119,10 +141,9 @@ class OptimizationPipline(MyPipeline):
                 OSError,
                 ValueError,
                 RuntimeError,
-            ) as cleanup_error:
+            ):
                 logger.exception(
-                    "Queue cleanup failed during optimization initialization: %s",
-                    cleanup_error,
+                    "Queue cleanup failed during optimization initialization"
                 )
             raise
 

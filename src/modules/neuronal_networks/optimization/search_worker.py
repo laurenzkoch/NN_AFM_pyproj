@@ -51,6 +51,7 @@ def optuna_worker(
     log_queue: ProcessQueue[logging.LogRecord] | None = None,
     trained_autoencoder: Conv3dAutoencoder | None = None,
     data_channel_index: int | None = None,
+    point_batch_size: int | None = None,
 ) -> None:
     if log_queue is not None:
         setup_worker_logging(log_queue)
@@ -67,10 +68,11 @@ def optuna_worker(
         channel_name: str = OUTPUT_NEURON_LIST[channel_index]
 
         logger.info(
-            "Starting %s optimization worker: channel=%s, seed=%d",
+            "Starting %s optimization worker: channel=%s seed=%d point_batch_size=%s",
             network_type,
             channel_name,
             seed,
+            point_batch_size,
         )
         storage: JournalStorage = create_journal_storage(journal_path)
         study: optuna.Study = optuna.load_study(
@@ -88,6 +90,7 @@ def optuna_worker(
             search_space=search_space,
             seed=objective_seed,
             trained_autoencoder=trained_autoencoder,
+            point_batch_size=point_batch_size,
         )
 
         def objective_with_cleanup(trial: optuna.Trial) -> float:

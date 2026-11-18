@@ -228,7 +228,7 @@ class TaskStore:
                     if task["setup_fingerprint"] != setup_fingerprint:
                         raise ValueError("Stored task has a different setup.")
 
-                except ValueError as error:
+                except (TypeError, ValueError) as error:
                     connection.execute(
                         "UPDATE tasks SET status = 'failed', error = ? "
                         "WHERE task_id = ?",

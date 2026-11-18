@@ -28,7 +28,7 @@ def parse_run_id(value: object) -> str:
 
 def parse_simulation_task(payload: object) -> SimulationTask:
     if not isinstance(payload, dict):
-        raise ValueError("The task must be a JSON object.")
+        raise TypeError("The task must be a JSON object.")
 
     version = payload.get("protocol_version")
 

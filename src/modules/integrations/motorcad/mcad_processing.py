@@ -228,11 +228,8 @@ class MCADProcessor:
             except (
                 MCADExecutionError,
                 OSError,
-            ) as cleanup_error:
-                logger.exception(
-                    "Motor-CAD cleanup failed after context startup error: %s",
-                    cleanup_error,
-                )
+            ):
+                logger.exception("Motor-CAD cleanup failed after context startup error")
             raise
 
         return self
@@ -252,10 +249,9 @@ class MCADProcessor:
         except (
             MCADExecutionError,
             OSError,
-        ) as cleanup_error:
+        ):
             logger.exception(
-                "Motor-CAD cleanup failed while handling another exception: %s",
-                cleanup_error,
+                "Motor-CAD cleanup failed while handling another exception"
             )
 
     def start(self) -> None:

@@ -99,12 +99,14 @@ def test_pipeline_uses_factory_and_connects_cancel_callback() -> None:
 
 
 def test_pipeline_without_factory_reports_clear_error() -> None:
-    with pipeline_with_ui(None) as pipeline:
-        with pytest.raises(
+    with (
+        pipeline_with_ui(None) as pipeline,
+        pytest.raises(
             RuntimeError,
             match="No UI factory configured",
-        ):
-            pipeline.create_ui()
+        ),
+    ):
+        pipeline.create_ui()
 
 
 def test_pipeline_schedules_polling_through_ui_interface() -> None:

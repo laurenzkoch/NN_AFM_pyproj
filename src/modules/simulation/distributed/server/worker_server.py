@@ -72,7 +72,7 @@ def create_worker_server(
 
         def _authorized(self) -> bool:
             supplied = self.headers.get("Authorization", "").encode("utf-8")
-            expected = f"Bearer {token}".encode("utf-8")
+            expected = f"Bearer {token}".encode()
 
             if secrets.compare_digest(supplied, expected):
                 return True
@@ -166,7 +166,7 @@ def create_worker_server(
                 except (TaskConflictError, RunLeaseError) as error:
                     self._reply(409, {"error": str(error)})
 
-                except ValueError as error:
+                except (TypeError, ValueError, TimeoutError) as error:
                     self._reply(400, {"error": str(error)})
 
                 except Exception:
@@ -211,13 +211,15 @@ def create_worker_server(
 
                 return
 
-            if runtime_status is not None:
-                if runtime_status().get("execution_enabled") is not True:
-                    self._reply(
-                        503,
-                        {"error": "Worker execution is paused"},
-                    )
-                    return
+            if (
+                runtime_status is not None
+                and runtime_status().get("execution_enabled") is not True
+            ):
+                self._reply(
+                    503,
+                    {"error": "Worker execution is paused"},
+                )
+                return
 
             if path != "/tasks":
                 self._reply(404, {"error": "Unknown endpoint"})

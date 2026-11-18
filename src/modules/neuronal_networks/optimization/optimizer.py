@@ -79,6 +79,7 @@ class NNOptimizer:
         cancellation: CancellationToken | None = None,
         trained_autoencoder: Conv3dAutoencoder | None = None,
         resume_study_name: str | None = None,
+        point_batch_size: int | None = None,
     ) -> None:
         validate_search_settings(
             search_space.max_num_layers,
@@ -152,6 +153,8 @@ class NNOptimizer:
         ):
             raise ValueError("resume_study_name must be a 64-character lowercase hash.")
 
+        self.point_batch_size: int | None = point_batch_size
+
         self.experiment_config: dict[str, object] = ExperimentConfigBuilder(
             data=self.data,
             trainer=self.trainer,
@@ -161,6 +164,7 @@ class NNOptimizer:
             num_workers=self.num_workers,
             seed=self.seed,
             trained_autoencoder=self.trained_autoencoder,
+            point_batch_size=self.point_batch_size,
         ).build()
         self.current_fingerprint = canonical_hash(self.experiment_config)
 
@@ -242,6 +246,7 @@ class NNOptimizer:
             worker_timeout_seconds=self.worker_timeout_seconds,
             log_queue=self.log_queue,
             trained_autoencoder=self.trained_autoencoder,
+            point_batch_size=self.point_batch_size,
         ).run(worker_trial_counts)
 
         self.cancellation.raise_if_requested()
@@ -268,15 +273,15 @@ class NNOptimizer:
         if objective_value is None:
             raise ValueError("The best trial has no objective value.")
 
-        best_mse: float = float(objective_value)
+        best_loss: float = float(objective_value)
 
-        if not np.isfinite(best_mse):
+        if not np.isfinite(best_loss):
             raise ValueError("The best trial has a non-finite objective value.")
 
         raw_architecture: object = best_trial.user_attrs.get("architecture")
 
         if not isinstance(raw_architecture, dict):
-            raise ValueError("The best trial has no valid architecture information.")
+            raise TypeError("The best trial has no valid architecture information.")
 
         if raw_architecture.get("network_type") != self.network_type:
             raise ValueError("The best trial belongs to a different network type.")
@@ -313,19 +318,20 @@ class NNOptimizer:
         self.channel_result = ChannelOptimizationResult(
             channel_index=self.channel_index,
             architecture=architecture,
-            mse=best_mse,
+            validation_loss=best_loss,
             r_squared=None,
             trial_number=best_trial.number,
         )
 
         logger.info(
             "Optimization completed: channel=%s, type=%s, "
-            "layers=%s, latent_dim=%s, validation_mse=%g, scope=%s",
+            "layers=%s, latent_dim=%s, validation_loss=%g, loss_function=%s, scope=%s",
             OUTPUT_NEURON_LIST[self.channel_index],
             self.network_type,
             architecture.layers,
             architecture.latent_dim,
-            best_mse,
+            best_loss,
+            self.trainer.loss_function,
             best_trial.user_attrs.get("loss_scope"),
         )
 

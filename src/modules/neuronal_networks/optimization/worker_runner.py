@@ -43,6 +43,7 @@ class OptimizationWorkerRunner:
     worker_timeout_seconds: float | None = None
     log_queue: ProcessQueue[logging.LogRecord] | None = None
     trained_autoencoder: Conv3dAutoencoder | None = None
+    point_batch_size: int | None = None
 
     def run(
         self,
@@ -93,6 +94,7 @@ class OptimizationWorkerRunner:
                         "objective_seed": self.seed,
                         "log_queue": self.log_queue,
                         "trained_autoencoder": self.trained_autoencoder,
+                        "point_batch_size": self.point_batch_size,
                     },
                 )
 
@@ -134,7 +136,7 @@ class OptimizationWorkerRunner:
             try:
                 if process.is_alive():
                     process.terminate()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 # Collect errors so cleanup continues for the other processes.
                 errors.append(exc)
 
         for process in started_processes:
@@ -146,7 +148,7 @@ class OptimizationWorkerRunner:
                 if process.is_alive():
                     raise RuntimeError(f"Worker {process.pid} still alive")
                 process.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 # Collect errors so cleanup continues for the other processes.
                 errors.append(exc)
         if errors:
             raise ExceptionGroup("Worker cleanup failed", errors)

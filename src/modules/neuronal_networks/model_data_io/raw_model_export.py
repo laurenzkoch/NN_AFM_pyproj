@@ -14,6 +14,7 @@ from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.data_management.hashing import file_sha256
 from src.modules.data_management.json_types import JSONValue
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
+from src.modules.neuronal_networks.data.pointwise import POINT_FEATURE_NAMES
 from src.modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
@@ -34,15 +35,8 @@ from src.modules.neuronal_networks.models.surrogate import (
 logger = logging.getLogger(__name__)
 
 
-def _dimensions(
-    values: tuple[int, ...],
-) -> list[JSONValue]:
-    result: list[JSONValue] = []
-
-    for value in values:
-        result.append(value)
-
-    return result
+def _dimensions(values: tuple[int, ...]) -> list[JSONValue]:
+    return list[JSONValue](values)
 
 
 def _check_modules(model: nn.Module) -> None:
@@ -90,6 +84,11 @@ def _describe_model(
 ) -> dict[str, JSONValue]:
     channels: list[JSONValue] = []
 
+    pointwise: bool = isinstance(model, SurrogateModel) and model.pointwise
+    feature_names: list[JSONValue] = [
+        name for name in (POINT_FEATURE_NAMES if pointwise else MACHINE_DEFINITION)
+    ]
+
     if isinstance(model, AutoencoderCollection):
         for name, autoencoder in zip(
             OUTPUT_NEURON_LIST,
@@ -124,7 +123,7 @@ def _describe_model(
                 }
             )
 
-        model_kind = "surrogate"
+        model_kind = "pointwise_surrogate" if pointwise else "surrogate"
 
     return {
         "format_version": 2,
@@ -132,7 +131,7 @@ def _describe_model(
         "artifact_kind": "raw_model_architecture",
         "activation": "ReLU",
         "model_kind": model_kind,
-        "feature_names": [name for name in MACHINE_DEFINITION],
+        "feature_names": feature_names,
         "channel_names": [name for name in OUTPUT_NEURON_LIST],
         "axis_names": [name for name in AXIS_LIST],
         "map_shape": _dimensions(tuple(data.train.map_tensor.shape[1:-1])),

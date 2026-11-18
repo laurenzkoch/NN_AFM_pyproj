@@ -19,6 +19,7 @@ from src.config.training_settings import (
 )
 from src.modules.application import training_run
 from src.modules.gui import userinterface
+from src.modules.neuronal_networks.data.pointwise import POINT_FEATURE_NAMES
 from src.modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
@@ -31,7 +32,9 @@ from src.modules.neuronal_networks.model_data_io.raw_model_export import (
 from src.modules.neuronal_networks.models.autoencoder_collection import (
     AutoencoderCollection,
 )
+from src.modules.neuronal_networks.models.mlp import MLP
 from src.modules.neuronal_networks.models.surrogate import (
+    SubSurrogateModel,
     SurrogateModel,
 )
 from tests.conftest import make_frame, write_frame
@@ -120,6 +123,7 @@ class HeadlessUI:
     "kind",
     [
         "direct",
+        "pointwise",
         "autoencoders",
         "combined",
     ],
@@ -156,6 +160,21 @@ def test_complete_standalone_training_without_gui_or_motorcad(
 
     elif kind == "combined":
         source = combined_model(trained_cnns)
+
+    elif kind == "pointwise":
+        source = SurrogateModel(
+            [
+                SubSurrogateModel(
+                    mlp=MLP(
+                        num_input_neurons=len(POINT_FEATURE_NAMES),
+                        output_dims=(1,),
+                        hidden_layer_neurons=(4,),
+                    )
+                )
+                for _ in OUTPUT_NEURON_LIST
+            ],
+            pointwise=True,
+        )
 
     else:
         source = make_model()
@@ -230,6 +249,15 @@ def test_complete_standalone_training_without_gui_or_motorcad(
         outputs[0],
         weights_only=True,
     )
+
+    if kind == "pointwise":
+        assert outputs[0].parent.parent.name == "Reference_model_pointwise"
+        assert checkpoint["model_type"] == "pointwise_surrogate_model"
+        assert checkpoint["feature_names"] == list(POINT_FEATURE_NAMES)
+
+        for part in checkpoint["submodels"]:
+            assert part["mlp"]["num_input_neurons"] == 17
+            assert part["mlp"]["output_dims"] == (1,)
 
     assert checkpoint["metrics"]["training_csvs"] == [
         "first.csv",

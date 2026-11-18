@@ -7,7 +7,7 @@ from src.modules.domain.reference_run import ReferenceRunResult
 
 def _number(value: object) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError("Worker result contains a non-numeric value.")
+        raise TypeError("Worker result contains a non-numeric value.")
 
     number: float = float(value)
 

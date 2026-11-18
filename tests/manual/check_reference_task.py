@@ -37,8 +37,9 @@ def main() -> None:
     listener = setup_main_logging(log_queue)
 
     try:
-        with TemporaryDirectory(prefix="NN_AFM_task_check_") as directory:
-            with ProcessPoolExecutor(
+        with (
+            TemporaryDirectory(prefix="NN_AFM_task_check_") as directory,
+            ProcessPoolExecutor(
                 max_workers=1,
                 mp_context=context,
                 initializer=initialize_task_worker,
@@ -47,16 +48,17 @@ def main() -> None:
                     Path(directory),
                     metadata["fingerprint"],
                 ),
-            ) as executor:
-                result = executor.submit(
-                    execute_simulation_task,
-                    task,
-                ).result()
+            ) as executor,
+        ):
+            result = executor.submit(
+                execute_simulation_task,
+                task,
+            ).result()
 
-                print(
-                    json.dumps(result, indent=2, allow_nan=False),
-                    flush=True,
-                )
+            print(
+                json.dumps(result, indent=2, allow_nan=False),
+                flush=True,
+            )
     finally:
         listener.stop()
 

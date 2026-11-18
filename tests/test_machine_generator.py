@@ -80,7 +80,7 @@ def test_invalid_design_counts_are_rejected(
     arguments: dict[str, int] = {
         "num_base_designs": 1,
         "num_lam_designs": 1,
-        **{parameter: count},
+        parameter: count,
     }
 
     with pytest.raises(ValueError, match=parameter):

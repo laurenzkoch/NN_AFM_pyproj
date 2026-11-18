@@ -150,13 +150,13 @@ def read_metadata(csv_path: Path) -> SimulationMetadata:
     raw: object = json.loads(metadata_path(csv_path).read_text(encoding="utf-8"))
 
     if not isinstance(raw, dict):
-        raise ValueError("Metadata must be a JSON object.")
+        raise TypeError("Metadata must be a JSON object.")
 
     if not isinstance(raw.get("payload"), dict):
-        raise ValueError("The metadata payload is missing or invalid.")
+        raise TypeError("The metadata payload is missing or invalid.")
 
     if not isinstance(raw.get("fingerprint"), str):
-        raise ValueError("The simulated fingerprint is missing.")
+        raise TypeError("The simulated fingerprint is missing.")
 
     document = cast(SimulationMetadata, raw)
 
@@ -195,19 +195,20 @@ def write_metadata(
     document: SimulationMetadata,
 ) -> None:
     destination: Path = metadata_path(csv_path)
-
-    stream = tempfile.NamedTemporaryFile(
-        mode="w",
-        encoding="utf-8",
-        dir=destination.parent,
-        prefix="metadata_",
-        suffix=".tmp",
-        delete=False,
-    )
-    temporary: Path = Path(stream.name)
+    temporary: Path | None = None
 
     try:
-        with stream:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=destination.parent,
+            prefix="metadata_",
+            suffix=".tmp",
+            delete=False,
+        ) as stream:
+            temporary_path = Path(stream.name)
+            temporary = temporary_path
+
             json.dump(
                 document,
                 stream,
@@ -217,9 +218,10 @@ def write_metadata(
                 indent=2,
             )
 
-        os.replace(temporary, destination)
+        os.replace(temporary_path, destination)
     finally:
-        temporary.unlink(missing_ok=True)
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def prepare_result_csv(

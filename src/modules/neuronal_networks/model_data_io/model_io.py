@@ -18,6 +18,7 @@ from src.config.config_mcad_parameters import (
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.data_management.json_types import JSONValue
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
+from src.modules.neuronal_networks.data.pointwise import POINT_FEATURE_NAMES
 from src.modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
@@ -78,7 +79,7 @@ class AutoencoderProvenance(TypedDict):
 
 class SurrogateCheckpointV2(TypedDict):
     format_version: Literal[2]
-    model_type: Literal["surrogate_model"]
+    model_type: Literal["surrogate_model", "pointwise_surrogate_model"]
     feature_names: list[str]
     channel_names: list[str]
     geometry_bounds: dict[str, tuple[float, float]]
@@ -114,6 +115,13 @@ def save_bundle(
 
     has_cnn: bool = any(part.cnn_autoencoder is not None for part in model.submodels)
 
+    if model.pointwise and has_cnn:
+        raise ValueError("A pointwise surrogate cannot contain CNN decoders.")
+
+    feature_names: list[str] = list(
+        POINT_FEATURE_NAMES if model.pointwise else MACHINE_DEFINITION
+    )
+
     if has_cnn and autoencoders is None:
         raise ValueError(
             "Provide the CNN collection to preserve its training provenance."
@@ -138,7 +146,7 @@ def save_bundle(
         model.submodels,
         strict=True,
     ):
-        if part.mlp.num_input_neurons != len(MACHINE_DEFINITION):
+        if part.mlp.num_input_neurons != len(feature_names):
             raise ValueError(f"Wrong MLP input size: {channel_name}")
 
         mlp_checkpoint: MLPCheckpoint = pack_mlp(
@@ -147,7 +155,7 @@ def save_bundle(
         )
         cnn_checkpoint: AutoencoderCheckpoint | None = None
 
-        expected_mlp_output: tuple[int, ...] = output_dims
+        expected_mlp_output: tuple[int, ...] = (1,) if model.pointwise else output_dims
 
         if part.cnn_autoencoder is not None:
             cnn = part.cnn_autoencoder
@@ -222,8 +230,10 @@ def save_bundle(
 
     checkpoint: SurrogateCheckpointV2 = {
         "format_version": 2,
-        "model_type": "surrogate_model",
-        "feature_names": list(MACHINE_DEFINITION),
+        "model_type": (
+            "pointwise_surrogate_model" if model.pointwise else "surrogate_model"
+        ),
+        "feature_names": feature_names,
         "channel_names": list(OUTPUT_NEURON_LIST),
         "geometry_bounds": dict(GEO_PARAMETERS_MIN_MAX_DICT),
         "map_axes": {name: values.tolist() for name, values in data.map_axes.items()},
@@ -270,10 +280,14 @@ def save_bundle(
 def _validate_surrogate_metadata(
     checkpoint: SurrogateCheckpointV2,
 ) -> None:
-    if checkpoint["feature_names"] != list(MACHINE_DEFINITION):
-        raise ValueError(
-            "Saved geometry features differ from the current configuration."
-        )
+
+    pointwise: bool = checkpoint["model_type"] == "pointwise_surrogate_model"
+    expected_features: list[str] = list(
+        POINT_FEATURE_NAMES if pointwise else MACHINE_DEFINITION
+    )
+
+    if checkpoint["feature_names"] != expected_features:
+        raise ValueError("Saved input features differ from the model schema.")
 
     if checkpoint["channel_names"] != list(OUTPUT_NEURON_LIST):
         raise ValueError("Saved output channels differ from the current configuration.")
@@ -299,9 +313,8 @@ def _validate_surrogate_metadata(
                 "value per output channel."
             )
 
-        if name == "target_denominator":
-            if not bool((value > 0).all().item()):
-                raise ValueError("target_denominator must be strictly positive.")
+        if name == "target_denominator" and not bool((value > 0).all().item()):
+            raise ValueError("target_denominator must be strictly positive.")
 
     axes: object = checkpoint["map_axes"]
 
@@ -371,8 +384,12 @@ def load_bundle(
     if raw.get("format_version") != 2:
         raise ValueError("Only surrogate format version 2 is supported.")
 
-    if raw.get("model_type") != "surrogate_model":
+    model_type: object = raw.get("model_type")
+
+    if model_type != "surrogate_model" and model_type != "pointwise_surrogate_model":
         raise ValueError("Expected a complete surrogate model.")
+
+    pointwise: bool = model_type == "pointwise_surrogate_model"
 
     checkpoint: SurrogateCheckpointV2 = cast(
         SurrogateCheckpointV2,
@@ -408,8 +425,13 @@ def load_bundle(
         mlp: MLP = unpack_mlp(raw_part["mlp"])
         cnn: Conv3dAutoencoder | None = None
 
-        expected_output: tuple[int, ...] = checkpoint["output_dims"]
+        expected_output: tuple[int, ...] = (
+            (1,) if pointwise else checkpoint["output_dims"]
+        )
         raw_cnn: object = raw_part["cnn_autoencoder"]
+
+        if pointwise and raw_cnn is not None:
+            raise ValueError(f"Pointwise checkpoint contains a CNN: {channel_name}")
 
         if raw_cnn is not None:
             loaded_cnn: Conv3dAutoencoder = unpack_autoencoder(raw_cnn)
@@ -480,7 +502,7 @@ def load_bundle(
             "Total training duration differs from the individual durations."
         )
 
-    model: SurrogateModel = SurrogateModel(parts)
+    model: SurrogateModel = SurrogateModel(parts, pointwise=pointwise)
 
     logger.info(
         "Loaded complete surrogate: %s, training duration: %s s",
@@ -496,21 +518,41 @@ def predict_raw_geometry(
     model: SurrogateModel,
     checkpoint: SurrogateCheckpointV2,
     geometry: Tensor | Sequence[Sequence[float]],
+    *,
+    operating_points: Tensor | Sequence[Sequence[float]] | None = None,
 ) -> Tensor:
-    values = torch.as_tensor(geometry, dtype=torch.float32).cpu().clone()
-    names = checkpoint["feature_names"]
+    values: Tensor = torch.as_tensor(geometry, dtype=torch.float32).cpu().clone()
 
-    if values.ndim != 2 or values.shape[1] != len(names):
-        raise ValueError("Expected raw geometry [machines, features]")
-    if not torch.isfinite(values).all():
-        raise ValueError("Nonfinite geometry")
+    if values.ndim != 2 or values.shape[1] != len(MACHINE_DEFINITION):
+        raise ValueError("Expected raw geometry [rows, geometry features].")
+
+    if not bool(torch.isfinite(values).all().item()):
+        raise ValueError("Nonfinite geometry.")
 
     for name, (minimum, maximum) in checkpoint["geometry_bounds"].items():
-        index = names.index(name)
+        index: int = MACHINE_DEFINITION.index(name)
         values[:, index] = (values[:, index] - minimum) / (maximum - minimum)
 
-    normalized = model.get_prediction(values)
-    physical = (
-        normalized * checkpoint["target_denominator"] + checkpoint["target_minimum"]
-    )
-    return physical
+    normalized: Tensor
+
+    if model.pointwise:
+        if operating_points is None:
+            raise ValueError("Pointwise prediction requires operating_points.")
+
+        points: Tensor = torch.as_tensor(
+            operating_points,
+            dtype=values.dtype,
+            device=values.device,
+        )
+
+        if not bool(torch.isfinite(points).all().item()):
+            raise ValueError("Nonfinite operating points.")
+
+        normalized = model.predict_points(values, points)
+    else:
+        if operating_points is not None:
+            raise ValueError("Operating points require a pointwise surrogate.")
+
+        normalized = model.get_prediction(values)
+
+    return normalized * checkpoint["target_denominator"] + checkpoint["target_minimum"]

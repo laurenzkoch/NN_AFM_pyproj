@@ -35,6 +35,10 @@ from src.modules.neuronal_networks.model_data_io.network_io import (
     AutoencoderCheckpoint,
     checked_training_duration,
 )
+from src.modules.neuronal_networks.models.variants import (
+    ModelVariant,
+    model_display_name,
+)
 from src.modules.plotting.prediction_base import (
     CHANNEL_LABELS,
     DATASET_STYLES,
@@ -106,13 +110,13 @@ def _load_report_checkpoint(
 
     if kind == "reconstruction":
         required_fields: set[str] = set(AutoencoderCollectionCheckpoint.__annotations__)
-        expected_type: str = "autoencoder_collection"
+        expected_types: tuple[str, ...] = ("autoencoder_collection",)
         expected_version: int = 1
         entries_key: str = "autoencoders"
 
     elif kind == "prediction":
         required_fields = set(SurrogateCheckpointV2.__annotations__)
-        expected_type = "surrogate_model"
+        expected_types = ("surrogate_model", "pointwise_surrogate_model")
         expected_version = 2
         entries_key = "submodels"
 
@@ -127,7 +131,7 @@ def _load_report_checkpoint(
         raise ValueError(f"Missing checkpoint fields: {sorted(missing_fields)}")
 
     if (
-        raw.get("model_type") != expected_type
+        raw.get("model_type") not in expected_types
         or raw.get("format_version") != expected_version
     ):
         raise ValueError("Checkpoint format differs from the evaluation kind.")
@@ -145,9 +149,23 @@ def _load_report_checkpoint(
     return cast(ReportCheckpoint, raw)
 
 
+def _report_model_variant(checkpoint: ReportCheckpoint) -> ModelVariant:
+    if checkpoint["model_type"] == "autoencoder_collection":
+        return "autoencoders"
+
+    if checkpoint["model_type"] == "pointwise_surrogate_model":
+        return "reference_point"
+
+    if checkpoint["autoencoder_provenance"] is not None:
+        return "combi"
+
+    return "reference_map"
+
+
 def _create_report_page(
     evaluation: EvaluationBundle,
     model_name: str,
+    report_title: str,
 ) -> tuple[Figure, tuple[SubplotSpec, ...], Axes]:
     """Create an A4 landscape page for all configured output channels."""
     channel_count: int = len(evaluation["channel_names"])
@@ -170,12 +188,6 @@ def _create_report_page(
         ),
         hspace=0.12,
         wspace=0.12,
-    )
-
-    report_title: str = (
-        "Bewertung der CNN-Rekonstruktion"
-        if evaluation["evaluation_kind"] == "reconstruction"
-        else "Bewertung des Ersatzmodells"
     )
 
     fig.suptitle(
@@ -499,6 +511,7 @@ def create_prediction_report(model_folder: str | Path) -> Path:
     fig, panel_specs, legend_ax = _create_report_page(
         evaluation,
         output_path.parent.parent.name,
+        model_display_name(_report_model_variant(checkpoint)),
     )
 
     try:

@@ -177,6 +177,21 @@ Die Dateinamen sind durch vorhandene Trainingsdateien zu ersetzen.
 `--trials` gilt pro Worker und Ausgabekanal.
 Bei 100 Trials und vier Workern beträgt das Zielbudget 400 Trials je Kanal.
 
+Die Architektursuche verwendet Optuna mit TPE. Das Zielbudget zählt Trials.
+Mehrere Trials können dieselbe Architektur testen.
+
+In `TrainingSettings` wählt `loss_function="mse"` den Standardverlust.
+Mit `loss_function="relative_squared"` wird der mittlere quadrierte
+relative Fehler verwendet. Sein Nenner ist der Betrag des physikalischen
+Referenzwerts, begrenzt nach unten auf `1e-6` in der Einheit des Kanals.
+Die CLI-Option `--loss-function` steht für Optimierung und Standalone-Training
+zur Verfügung.
+
+Der gewählte Validierungs-Loss steuert Early Stopping und bei der Optimierung
+die Rangfolge der Trials. Studies mit unterschiedlichen Loss-Funktionen
+werden getrennt geführt. Der Report weist weiterhin unter anderem R² und
+den MAE in physikalischen Einheiten aus.
+
 Bereits abgeschlossene Trials einer kompatiblen gespeicherten Study werden
 auf das Zielbudget angerechnet. Vollständig bearbeitete Kanäle müssen nicht
 erneut optimiert werden.
@@ -190,6 +205,36 @@ Für ein Kombimodell wird zusätzlich eine trainierte CNN-Sammlung über
 Nach erfolgreicher Optimierung und finalem Training werden das trainierte
 Modell, die Auswertung und die Raw-Architektur gespeichert.
 
+### Referenzmodell (punktweise) optimieren
+
+Setze in `src/executable_files/main_optimize.py` innerhalb von
+`SETTINGS = OptimizationSettings(...)`:
+
+```python
+network_type = ("MLP",)
+autoencoders = (None,)
+point_batch_size = (1024,)
+```
+
+Alternativ aktiviert `--point-batch-size 1024` den Punktmodus auf der
+Kommandozeile. Die effektive Einstellung für `autoencoders` muss `None` sein.
+Mit `point_batch_size=None` wird das bisherige Referenzmodell in Kennfeldform
+trainiert, sofern keine Autoencoder ausgewählt sind.
+
+Das Punktmodell verwendet je Ausgangskanal ein MLP mit 17 Eingängen:
+
+1. Normierte Luftspaltlänge und normierter Statorinnendurchmesser.
+2. Zwölf Lambdawerte in der Reihenfolge `lambda_1` bis `lambda_12`.
+3. Normierte Drehzahl `n / n_base`, q-Stromdichte und d-Stromdichte.
+
+Die Stromdichten werden in A/mm² übergeben. Jedes MLP sagt einen einzelnen
+normierten Zielwert voraus. Die Daten werden nach Maschinen aufgeteilt.
+Erst danach werden die Kennfeldpunkte je Split in Batches verarbeitet.
+
+Die Punktvariante verwendet eigene Optuna-Studies. Die Batchgröße gehört zur
+Study-Konfiguration. Für Metriken und Reports werden die Vorhersagen auf dem
+Auswertungsraster wieder zu Kennfeldern zusammengesetzt.
+
 ## 5. Raw-Modelle
 
 ### Reines MLP-Modell
@@ -199,6 +244,11 @@ MLP-Gewichte und gelernte Normalisierungswerte sind darin nicht gespeichert.
 
 Beim späteren Training werden neue MLP-Gewichte initialisiert und
 Skalierungswerte aus den neuen Trainingsdaten bestimmt.
+
+Beim punktweisen Raw-Modell lautet `model_kind` `"pointwise_surrogate"`.
+Jeder MLP-Eintrag enthält 17 Eingänge und `output_dims: [1]`. Beim Laden
+erkennt `main_train.py` die Variante aus der Raw-Datei. Die Batchgröße
+für dieses Standalone-Training beträgt standardmäßig 1024 Punkte.
 
 ### Reine Autoencoder-Architektur
 
@@ -229,7 +279,7 @@ Modellauswahl verwendet worden sein.
 
 ```powershell
 python -m src.executable_files.main_train `
-    --raw-model "data/trained_nn/Combi_model/DEIN_LAUF/RawModel.json" `
+    --raw-model "Reference_model_pointwise/DEIN_LAUF/RawModel.json" ` `
     --csv "training_01.csv" "training_02.csv" `
     --epochs 2000 `
     --patience 50 `

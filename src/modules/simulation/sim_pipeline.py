@@ -425,11 +425,10 @@ class SimulationPipeline(MyPipeline):
             )
             finished = True
 
-        elif event.event_type == EventType.CANCELLED:
-            self.status_text = event.text
-            finished = True
-
-        elif event.event_type == EventType.FAILED:
+        elif (
+            event.event_type == EventType.CANCELLED
+            or event.event_type == EventType.FAILED
+        ):
             self.status_text = event.text
             finished = True
         value = (

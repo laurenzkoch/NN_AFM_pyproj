@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -86,6 +86,8 @@ class DataLoader:
         self,
         training_filenames: str | Sequence[str],
         test_filenames: tuple[str, ...] = (),
+        *,
+        excluded_test_machine_ids: Collection[str] = (),
     ) -> TrainValidationTestDataTensors:
         training_names = normalize_filenames(training_filenames)
 
@@ -145,6 +147,7 @@ class DataLoader:
         test, test_ids, test_hashes = self._load_group(
             test_names,
             aligner,
+            excluded_machine_ids=excluded_test_machine_ids,
         )
 
         source_hashes.update(test_hashes)
@@ -174,7 +177,7 @@ class DataLoader:
             "validation_machines=%d "
             "test_machines=%d",
             len(training_names),
-            len(test_names),
+            len(test_hashes),
             len(train_ids),
             len(validation_ids),
             len(test_ids),
@@ -195,6 +198,8 @@ class DataLoader:
         self,
         filenames: tuple[str, ...],
         aligner: GridAligner,
+        *,
+        excluded_machine_ids: Collection[str] = (),
     ) -> tuple[
         MachineDataTensor | None,
         tuple[str, ...],
@@ -202,6 +207,8 @@ class DataLoader:
     ]:
         if not filenames:
             return None, (), {}
+
+        excluded_ids: frozenset[str] = frozenset(excluded_machine_ids)
 
         sources: list[MachineDataTensor] = []
         identities: list[str] = []
@@ -214,6 +221,20 @@ class DataLoader:
                 aligner,
             )
 
+            overlap_count: int = len(excluded_ids.intersection(ids))
+
+            if overlap_count:
+                logger.info(
+                    "Excluded independent test source: "
+                    "csv=%s overlapping_machines=%d "
+                    "reason=used_during_autoencoder_training_or_selection",
+                    name,
+                    overlap_count,
+                )
+
+                del machines, ids
+                continue
+
             if len(ids) != len(set(ids)) or seen.intersection(ids):
                 raise ValueError(f"Duplicate machines in dataset group: {name}")
 
@@ -222,7 +243,15 @@ class DataLoader:
             sources.append(machines)
             hashes[name] = source_hash
 
-            del machines
+            del machines, ids
+
+        if not sources:
+            logger.info(
+                "No independent test sources remain after "
+                "excluding autoencoder training and validation machines."
+            )
+
+            return None, (), {}
 
         merged = merge_machine_data(sources)
         sources.clear()

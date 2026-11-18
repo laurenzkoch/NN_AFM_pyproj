@@ -8,6 +8,11 @@ import optuna
 import torch
 
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
+from src.modules.neuronal_networks.data.pointwise import (
+    DEFAULT_POINT_BATCH_SIZE,
+    POINT_FEATURE_NAMES,
+    MapAxes,
+)
 from src.modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
     TrainValidationTestDataTensors,
@@ -22,6 +27,7 @@ from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkType,
     checked_network_type,
 )
+from src.modules.neuronal_networks.training.losses import TargetScale
 from src.modules.neuronal_networks.training.trainer import NNTrainer
 
 
@@ -36,6 +42,8 @@ class Objective:
         seed: int,
         trained_autoencoder: Conv3dAutoencoder | None = None,
         data_channel_index: int | None = None,
+        *,
+        point_batch_size: int | None = None,
     ) -> None:
         if network_type not in ("MLP", "CNN"):
             raise ValueError("network_type must be 'MLP' or 'CNN'.")
@@ -47,6 +55,18 @@ class Objective:
 
         if network_type == "CNN" and trained_autoencoder is not None:
             raise ValueError("CNN optimization cannot receive a trained autoencoder.")
+
+        if point_batch_size is not None and (
+            network_type != "MLP" or trained_autoencoder is not None
+        ):
+            raise ValueError(
+                "Pointwise optimization requires an MLP without a decoder."
+            )
+
+        self.point_batch_size: int | None = point_batch_size
+        self.point_map_axes: MapAxes | None = (
+            data.map_axes if point_batch_size is not None else None
+        )
 
         selected_channel_index: int = (
             channel_index if data_channel_index is None else data_channel_index
@@ -92,6 +112,11 @@ class Objective:
         self.trainer: NNTrainer = trainer
         self.network_type: NetworkType = network_type
         self.channel_index: int = channel_index
+        self.target_scale: TargetScale = TargetScale.from_channel(
+            data.target_minimum,
+            data.target_denominator,
+            channel_index,
+        )
         self.search_space: NetworkSearchSpace = search_space
         self.seed: int = seed
 
@@ -163,12 +188,17 @@ class Objective:
                 map_shape=map_shape,
             )
         else:
-            output_dims: tuple[int, ...] = (
-                (*map_shape, 1) if autoencoder is None else (autoencoder.latent_dim,)
-            )
+            input_count: int = train_data.geometry_tensor.shape[1]
+            output_dims: tuple[int, ...] = (*map_shape, 1)
+
+            if self.point_batch_size is not None:
+                input_count = len(POINT_FEATURE_NAMES)
+                output_dims = (1,)
+            elif autoencoder is not None:
+                output_dims = (autoencoder.latent_dim,)
 
             network = MLP(
-                num_input_neurons=train_data.geometry_tensor.shape[1],
+                num_input_neurons=input_count,
                 output_dims=output_dims,
                 hidden_layer_neurons=architecture.layers,
             )
@@ -178,6 +208,13 @@ class Objective:
             train_data=train_data,
             validation_data=validation_data,
             trained_autoencoder=autoencoder,
+            target_scale=self.target_scale,
+            point_map_axes=self.point_map_axes,
+            point_batch_size=(
+                DEFAULT_POINT_BATCH_SIZE
+                if self.point_batch_size is None
+                else self.point_batch_size
+            ),
         )
 
         validation_loss: float = float(self.trainer.best_validation_loss)
@@ -195,14 +232,13 @@ class Objective:
             },
         )
         trial.set_user_attr("channel_index", self.channel_index)
-        trial.set_user_attr(
-            "loss_scope",
-            (
-                "small_map"
-                if architecture.network_type == "MLP" and autoencoder is not None
-                else "full_map"
-            ),
-        )
+        loss_scope: str = "full_map"
+        if self.point_batch_size is not None:
+            loss_scope = "all_operating_points"
+        elif autoencoder is not None:
+            loss_scope = "small_map"
+
+        trial.set_user_attr("loss_scope", loss_scope)
 
         return validation_loss
 

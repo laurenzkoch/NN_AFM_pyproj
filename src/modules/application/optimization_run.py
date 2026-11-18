@@ -11,6 +11,7 @@ from src.config.config_logging import configure_application_logging
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.config.config_paths import PATH_TRAINING_DATA
 from src.config.optimization_settings import OptimizationSettings
+from src.config.training_settings import LossFunction
 from src.modules.data_management.json_types import JSONValue
 from src.modules.neuronal_networks.data.sources import (
     DatasetSources,
@@ -67,6 +68,8 @@ class OptimizationArguments(argparse.Namespace):
     autoencoders: Path | None
     resume_study: list[tuple[str, str]] | None
     workers: int
+    point_batch_size: int | None
+    loss_function: LossFunction
 
 
 class TrainingConfig(TypedDict):
@@ -74,6 +77,7 @@ class TrainingConfig(TypedDict):
     weight_decay: float
     num_epochs: int
     patience: int
+    loss_function: LossFunction
 
 
 def _search_metrics(
@@ -89,7 +93,7 @@ def _search_metrics(
             "layers": layers,
             "latent_dim": result.architecture.latent_dim,
             "trial_number": result.trial_number,
-            "validation_mse": result.mse,
+            "validation_loss": result.validation_loss,
         }
         entries.append(entry)
 
@@ -165,9 +169,22 @@ def run_optimization(
         default=settings.worker_timeout_seconds,
     )
     parser.add_argument(
+        "--loss-function",
+        choices=("mse", "relative_squared"),
+        default=settings.training.loss_function,
+        help="Loss used for training, early stopping and trial ranking.",
+    )
+    parser.add_argument(
         "--network-type",
         choices=("MLP", "CNN"),
         default=settings.network_type,
+    )
+    parser.add_argument(
+        "--point-batch-size",
+        type=int,
+        default=settings.point_batch_size,
+        metavar="N",
+        help="Enable the pointwise reference model with N points per batch.",
     )
     parser.add_argument(
         "--autoencoders",
@@ -199,6 +216,16 @@ def run_optimization(
 
     if args.network_type == "CNN" and args.autoencoders is not None:
         parser.error("--autoencoders can only be combined with --network-type MLP.")
+
+    if args.point_batch_size is not None:
+        if type(args.point_batch_size) is not int or args.point_batch_size < 1:
+            parser.error("--point-batch-size must be a positive integer.")
+
+        if args.network_type != "MLP" or args.autoencoders is not None:
+            parser.error(
+                "Pointwise optimization requires network_type='MLP' "
+                "and autoencoders=None."
+            )
 
     resume_studies: dict[str, str] = {}
 
@@ -249,11 +276,10 @@ def run_optimization(
         len(selected_sources.training),
         ", ".join(selected_sources.training),
     )
-    logger.info("Optimization type: %s", args.network_type)
     logger.info(
-        "Automatically selected test sources (%d): %s",
-        len(test_filenames),
-        ", ".join(test_filenames) or "none",
+        "Optimization type: %s, point_batch_size=%s",
+        args.network_type,
+        args.point_batch_size,
     )
 
     training: TrainingConfig = {
@@ -261,6 +287,7 @@ def run_optimization(
         "weight_decay": settings.training.weight_decay,
         "num_epochs": settings.training.num_epochs,
         "patience": settings.training.patience,
+        "loss_function": args.loss_function,
     }
 
     search_space: NetworkSearchSpace = NetworkSearchSpace(
@@ -286,7 +313,23 @@ def run_optimization(
         autoencoders=autoencoders,
         ui_factory=MyUserInterface,
         resume_studies=resume_studies,
+        point_batch_size=args.point_batch_size,
         **training,
+    )
+
+    test_filenames = tuple(
+        name for name in selected_sources.test if name in pipeline.data.source_hashes
+    )
+
+    selected_sources = DatasetSources(
+        training=selected_sources.training,
+        test=test_filenames,
+    )
+
+    logger.info(
+        "Independent test sources retained (%d): %s",
+        len(test_filenames),
+        ", ".join(test_filenames) or "none",
     )
 
     try:
@@ -305,8 +348,12 @@ def run_optimization(
             "weight_decay": training["weight_decay"],
             "num_epochs": training["num_epochs"],
             "patience": training["patience"],
+            "loss_function": training["loss_function"],
         },
     }
+
+    if args.point_batch_size is not None:
+        metrics["point_batch_size"] = args.point_batch_size
 
     model_path: Path
     if isinstance(trained, AutoencoderCollection):
@@ -321,20 +368,25 @@ def run_optimization(
         )
 
     else:
-        model_path = make_model_path(
-            "Reference_model" if autoencoders is None else "Combi_model"
-        )
+        if trained.pointwise:
+            model_path = make_model_path("Reference_model_pointwise")
+        elif autoencoders is not None:
+            model_path = make_model_path("Combi_model")
+        else:
+            model_path = make_model_path("Reference_model")
 
         metrics["final_validation"] = evaluate_surrogate(
             trained,
             data.validation,
             data.target_denominator,
+            map_axes=data.map_axes,
         )
         metrics["final_test"] = (
             evaluate_surrogate(
                 trained,
                 data.test,
                 data.target_denominator,
+                map_axes=data.map_axes,
             )
             if data.test is not None
             else None

@@ -9,10 +9,11 @@ from src.config.config_logging import (
     configure_application_logging,
 )
 from src.config.config_paths import (
-    PATH_ROOT,
+    PATH_DATA_TRAINED_NN,
     PATH_TRAINING_DATA,
 )
 from src.config.training_settings import (
+    LossFunction,
     RawTrainingSettings,
     TrainingSettings,
 )
@@ -51,6 +52,7 @@ class TrainingArguments(argparse.Namespace):
     learning_rate: float
     weight_decay: float
     create_reports: bool
+    loss_function: LossFunction
 
 
 def _parse_arguments(
@@ -99,6 +101,12 @@ def _parse_arguments(
         default=settings.training.weight_decay,
     )
     parser.add_argument(
+        "--loss-function",
+        choices=("mse", "relative_squared"),
+        default=settings.training.loss_function,
+        help="Loss used for training and early stopping.",
+    )
+    parser.add_argument(
         "--no-reports",
         dest="create_reports",
         action="store_false",
@@ -136,6 +144,7 @@ def run_training(
         weight_decay=args.weight_decay,
         num_epochs=args.epochs,
         patience=args.patience,
+        loss_function=args.loss_function,
     )
 
     trainer = NNTrainer(
@@ -143,6 +152,7 @@ def run_training(
         weight_decay=training.weight_decay,
         num_epochs=training.num_epochs,
         patience=training.patience,
+        loss_function=training.loss_function,
     )
 
     configure_application_logging()
@@ -153,7 +163,9 @@ def run_training(
         raise RuntimeError("A raw-model path is required.")
 
     raw_model_path = (
-        supplied_path if supplied_path.is_absolute() else PATH_ROOT / supplied_path
+        supplied_path
+        if supplied_path.is_absolute()
+        else PATH_DATA_TRAINED_NN / supplied_path
     ).resolve()
 
     raw_model_sha256 = file_sha256(raw_model_path)

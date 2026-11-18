@@ -7,12 +7,14 @@ from src.config.config_paths import PATH_DATA_TRAINED_NN
 
 type ModelCategory = Literal[
     "Reference_model",
+    "Reference_model_pointwise",
     "Combi_model",
     "AutoencoderCollections",
 ]
 
 MODEL_FILENAMES: dict[ModelCategory, str] = {
     "Reference_model": "SurrogateModel.pt",
+    "Reference_model_pointwise": "SurrogateModel.pt",
     "Combi_model": "SurrogateModel.pt",
     "AutoencoderCollections": "AutoencoderCollection.pt",
 }

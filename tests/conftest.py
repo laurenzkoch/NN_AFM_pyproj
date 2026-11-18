@@ -37,8 +37,8 @@ ansys = ModuleType("ansys")
 motorcad = ModuleType("ansys.motorcad")
 sdk = ModuleType("ansys.motorcad.core")
 
-setattr(ansys, "motorcad", motorcad)
-setattr(motorcad, "core", sdk)
+ansys.motorcad = motorcad
+motorcad.core = sdk
 
 sys.modules.update(
     {
@@ -48,21 +48,21 @@ sys.modules.update(
     }
 )
 
-setattr(sdk, "MotorCAD", _forbid_external_start)
-setattr(sdk, "set_motorcad_exe", _forbid_external_start)
+sdk.MotorCAD = _forbid_external_start
+sdk.set_motorcad_exe = _forbid_external_start
 if not hasattr(sdk, "MotorCADError"):
-    setattr(sdk, "MotorCADError", type("MotorCADError", (Exception,), {}))
+    sdk.MotorCADError = type("MotorCADError", (Exception,), {})
 
 try:
     tkinter = importlib.import_module("tkinter")
 except ImportError:
     tkinter = ModuleType("tkinter")
     ttk = ModuleType("tkinter.ttk")
-    setattr(tkinter, "ttk", ttk)
+    tkinter.ttk = ttk
     sys.modules.update({"tkinter": tkinter, "tkinter.ttk": ttk})
-setattr(tkinter, "Tk", _forbid_external_start)
+tkinter.Tk = _forbid_external_start
 
-from src.config.config_mcad_parameters import (  # noqa: E402
+from src.config.config_mcad_parameters import (
     AXIS_LIST,
     CSV_DECIMAL_PLACES,
     CSV_PARAMETERS,
@@ -70,20 +70,20 @@ from src.config.config_mcad_parameters import (  # noqa: E402
     MAP_SIZE,
     REFERENCE_SPEED_RPM,
 )
-from src.modules.data_management.hashing import canonical_hash  # noqa: E402
-from src.modules.data_management.map_grid import MapGrid  # noqa: E402
-from src.modules.data_management.simulation_metadata import (  # noqa: E402
+from src.modules.data_management.hashing import canonical_hash
+from src.modules.data_management.map_grid import MapGrid
+from src.modules.data_management.simulation_metadata import (
     SimulationMetadata,
     SimulationPayload,
     write_metadata,
 )
-from src.modules.geometry.feature_schema import MACHINE_DEFINITION  # noqa: E402
-from src.modules.neuronal_networks.data.loading import DataLoader  # noqa E402
-from src.modules.neuronal_networks.data.tensors import (  # noqa: E402
+from src.modules.geometry.feature_schema import MACHINE_DEFINITION
+from src.modules.neuronal_networks.data.loading import DataLoader
+from src.modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
     TrainValidationTestDataTensors,
 )
-from src.modules.runtime.events import PipelineEvent  # noqa: E402
+from src.modules.runtime.events import PipelineEvent
 
 
 def make_metadata() -> SimulationMetadata:

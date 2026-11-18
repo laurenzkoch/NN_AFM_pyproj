@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from time import perf_counter
 from typing import TypedDict
 
+from src.config.training_settings import LossFunction
 from src.modules.runtime.cancellation import PipelineCancelledError
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,8 @@ class TrainingDetails(TypedDict):
     learning_rate: float
     weight_decay: float
     fixed_autoencoder: bool
+    loss_function: LossFunction
+    relative_min_denominator: float | None
 
 
 @dataclass(slots=True)

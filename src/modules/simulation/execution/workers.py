@@ -134,12 +134,8 @@ def execute_simulation(
         except (
             OSError,
             RuntimeError,
-        ) as cleanup_error:
-            logger.exception(
-                "Unexpected worker cleanup error: %s detail=%s",
-                context,
-                cleanup_error,
-            )
+        ):
+            logger.exception("Unexpected worker cleanup error: %s", context)
 
         raise
 

@@ -51,7 +51,7 @@ def test_reference_rejects_invalid_results(
         "reference_speed_rpm": 1000.0,
         "back_emf_constant_ll_peak_vs_per_rad": 2.0,
         "peak_back_emf_phase_v": 100.0,
-        **{field: value},
+        field: value,
     }
 
     with pytest.raises(ValueError, match=field):

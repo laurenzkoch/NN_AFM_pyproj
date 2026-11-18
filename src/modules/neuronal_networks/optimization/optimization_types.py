@@ -101,6 +101,6 @@ class NetworkArchitecture:
 class ChannelOptimizationResult:
     channel_index: int
     architecture: NetworkArchitecture
-    mse: float
+    validation_loss: float
     r_squared: float | None
     trial_number: int

@@ -5,6 +5,10 @@ import logging
 from collections.abc import Callable
 
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
+from src.modules.neuronal_networks.data.pointwise import (
+    DEFAULT_POINT_BATCH_SIZE,
+    POINT_FEATURE_NAMES,
+)
 from src.modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
@@ -16,6 +20,7 @@ from src.modules.neuronal_networks.models.autoencoder_collection import (
 )
 from src.modules.neuronal_networks.models.mlp import MLP
 from src.modules.neuronal_networks.models.surrogate import SurrogateModel
+from src.modules.neuronal_networks.training.losses import TargetScale
 from src.modules.neuronal_networks.training.resources import (
     release_training_resources,
 )
@@ -36,6 +41,7 @@ class SurrogateModelTrainer:
         autoencoders: AutoencoderCollection | None = None,
         *,
         copy_autoencoders: bool = True,
+        point_batch_size: int = DEFAULT_POINT_BATCH_SIZE,
         on_channel_complete: Callable[[int], None] | None = None,
         cancellation: CancellationToken | None = None,
     ) -> SurrogateModel:
@@ -77,6 +83,9 @@ class SurrogateModelTrainer:
                 "The input surrogate must contain MLPs only."
             )
 
+        if model.pointwise and autoencoders is not None:
+            raise ValueError("A pointwise surrogate cannot use autoencoders.")
+
         frozen_autoencoders: AutoencoderCollection | None = None
 
         if autoencoders is not None:
@@ -89,7 +98,11 @@ class SurrogateModelTrainer:
             frozen_autoencoders = copied_collection
 
         map_shape: tuple[int, ...] = tuple(data.train.map_tensor.shape[1:-1])
-        input_count: int = data.train.geometry_tensor.shape[1]
+        input_count: int = (
+            len(POINT_FEATURE_NAMES)
+            if model.pointwise
+            else data.train.geometry_tensor.shape[1]
+        )
 
         # Validate every MLP before starting the first training run.
         for channel_index, channel_name in enumerate(OUTPUT_NEURON_LIST):
@@ -98,7 +111,9 @@ class SurrogateModelTrainer:
 
             part = model.submodels[channel_index]
 
-            expected_output: tuple[int, ...] = (*map_shape, 1)
+            expected_output: tuple[int, ...] = (
+                (1,) if model.pointwise else (*map_shape, 1)
+            )
 
             if frozen_autoencoders is not None:
                 expected_output = (
@@ -139,7 +154,14 @@ class SurrogateModelTrainer:
                     train_data=data.train.select_channel(channel_index),
                     validation_data=data.validation.select_channel(channel_index),
                     trained_autoencoder=channel_autoencoder,
+                    target_scale=TargetScale.from_channel(
+                        data.target_minimum,
+                        data.target_denominator,
+                        channel_index,
+                    ),
                     cancellation=cancellation,
+                    point_map_axes=data.map_axes if model.pointwise else None,
+                    point_batch_size=point_batch_size,
                 )
             finally:
                 release_training_resources(self.nn_trainer)

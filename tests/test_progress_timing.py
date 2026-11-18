@@ -1,5 +1,7 @@
 import pytest
 
+from src.modules.runtime.events import EventType
+from src.modules.runtime.pipeline import MyPipeline
 from src.modules.runtime.progress_timing import (
     ProgressTiming,
     format_duration,
@@ -65,3 +67,48 @@ def test_progress_must_not_exceed_total() -> None:
 
     with pytest.raises(ValueError, match="exceeds"):
         timing.advance(2)
+
+
+def test_remaining_time_refresh_is_limited_to_one_second(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = FakeClock()
+
+    monkeypatch.setattr(
+        "src.modules.runtime.pipeline.perf_counter",
+        clock,
+    )
+
+    pipeline = MyPipeline(
+        service_name="ETA test",
+        num_kernel=1,
+    )
+
+    timing = ProgressTiming(
+        100,
+        clock=clock,
+    )
+
+    try:
+        clock.seconds = 10.0
+        timing.advance(10)
+
+        first = pipeline._get_remaining_time_text(timing)
+
+        assert first == format_duration(90.0)
+
+        clock.seconds = 10.5
+        timing.advance(10)
+
+        assert pipeline._get_remaining_time_text(timing) == first
+
+        clock.seconds = 11.0
+
+        assert pipeline._get_remaining_time_text(timing) == format_duration(44.0)
+
+        pipeline._terminal_event = EventType.FINISHED
+
+        assert pipeline._get_remaining_time_text(timing) == "00:00:00"
+
+    finally:
+        pipeline._close_queues()

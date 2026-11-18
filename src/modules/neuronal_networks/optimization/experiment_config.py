@@ -14,6 +14,7 @@ from src.modules.data_management.hashing import (
     file_sha256,
 )
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
+from src.modules.neuronal_networks.data.pointwise import POINT_FEATURE_NAMES
 from src.modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
@@ -24,6 +25,7 @@ from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkSearchSpace,
     NetworkType,
 )
+from src.modules.neuronal_networks.training.losses import RELATIVE_ERROR_MIN_DENOMINATOR
 from src.modules.neuronal_networks.training.trainer import NNTrainer
 
 
@@ -37,6 +39,7 @@ class ExperimentConfigBuilder:
     num_workers: int
     seed: int
     trained_autoencoder: Conv3dAutoencoder | None = None
+    point_batch_size: int | None = None
 
     def _autoencoder_config(self) -> dict[str, object] | None:
         autoencoder: Conv3dAutoencoder | None = self.trained_autoencoder
@@ -92,6 +95,7 @@ class ExperimentConfigBuilder:
             "src/modules/neuronal_networks/data/identity.py",
             "src/modules/neuronal_networks/optimization/validation.py",
             "src/modules/neuronal_networks/training/trainer.py",
+            "src/modules/neuronal_networks/training/losses.py",
             "src/modules/neuronal_networks/training/monitoring.py",
             "src/modules/neuronal_networks/training/resources.py",
             "src/modules/neuronal_networks/training/surrogate.py",
@@ -123,6 +127,19 @@ class ExperimentConfigBuilder:
                 else (self.trained_autoencoder.latent_dim,)
             )
 
+        feature_names: list[str] = list(MACHINE_DEFINITION)
+        pointwise_settings: dict[str, object] = {}
+        loss_scope: str = (
+            "small_map" if self.trained_autoencoder is not None else "full_map"
+        )
+
+        if self.point_batch_size is not None:
+            feature_names = list(POINT_FEATURE_NAMES)
+            mlp_output_dims = (1,)
+            loss_scope = "all_operating_points"
+            pointwise_settings["point_batch_size"] = self.point_batch_size
+            relevant_sources += ("src/modules/neuronal_networks/data/pointwise.py",)
+
         return {
             "version": 2,
             "sources": self.data.source_hashes,
@@ -132,7 +149,7 @@ class ExperimentConfigBuilder:
             },
             "target_minimum": self.data.target_minimum.tolist(),
             "target_denominator": self.data.target_denominator.tolist(),
-            "feature_names": list(MACHINE_DEFINITION),
+            "feature_names": feature_names,
             "channel_names": list(OUTPUT_NEURON_LIST),
             "network": {
                 "type": self.network_type,
@@ -150,12 +167,14 @@ class ExperimentConfigBuilder:
                 "weight_decay": self.trainer.weight_decay,
                 "epochs": self.trainer.num_epochs,
                 "patience": self.trainer.patience,
-                "loss_scope": (
-                    "small_map"
-                    if self.network_type == "MLP"
-                    and self.trained_autoencoder is not None
-                    else "full_map"
+                "loss_scope": loss_scope,
+                "loss_function": self.trainer.loss_function,
+                "relative_min_denominator": (
+                    RELATIVE_ERROR_MIN_DENOMINATOR
+                    if self.trainer.loss_function == "relative_squared"
+                    else None
                 ),
+                **pointwise_settings,
             },
             "search": asdict(self.search_space),
             "seed": self.seed,

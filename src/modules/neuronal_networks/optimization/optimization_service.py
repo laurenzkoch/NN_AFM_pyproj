@@ -5,6 +5,10 @@ from multiprocessing.queues import Queue as ProcessQueue
 import torch
 
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
+from src.modules.neuronal_networks.data.pointwise import (
+    DEFAULT_POINT_BATCH_SIZE,
+    POINT_FEATURE_NAMES,
+)
 from src.modules.neuronal_networks.data.tensors import (
     TrainValidationTestDataTensors,
 )
@@ -53,6 +57,7 @@ class OptimizationService:
     worker_timeout_seconds: float | None = None
     autoencoders: AutoencoderCollection | None = None
     resume_studies: dict[str, str] = field(default_factory=dict)
+    point_batch_size: int | None = None
 
     optimization_results: tuple[ChannelOptimizationResult, ...] = field(
         default=(),
@@ -108,6 +113,7 @@ class OptimizationService:
                 cancellation=self.cancellation,
                 trained_autoencoder=channel_autoencoder,
                 resume_study_name=self.resume_studies.get(channel_name),
+                point_batch_size=self.point_batch_size,
             )
             optimizer.run()
 
@@ -165,7 +171,12 @@ class OptimizationService:
         self,
     ) -> SurrogateModel | AutoencoderCollection:
         map_shape: tuple[int, ...] = tuple(self.data.train.map_tensor.shape[1:-1])
-        input_count: int = self.data.train.geometry_tensor.shape[1]
+        pointwise: bool = self.point_batch_size is not None
+        input_count: int = (
+            len(POINT_FEATURE_NAMES)
+            if pointwise
+            else self.data.train.geometry_tensor.shape[1]
+        )
 
         mlp_parts: list[SubSurrogateModel] = []
         cnn_models: list[Conv3dAutoencoder] = []
@@ -197,7 +208,9 @@ class OptimizationService:
 
             output_dims: tuple[int, ...] = (*map_shape, 1)
 
-            if self.autoencoders is not None:
+            if pointwise:
+                output_dims = (1,)
+            elif self.autoencoders is not None:
                 output_dims = (self.autoencoders.for_channel(channel_name).latent_dim,)
 
             mlp_parts.append(
@@ -219,12 +232,20 @@ class OptimizationService:
                 on_channel_complete=self._on_training_channel_complete,
             )
 
-        model: SurrogateModel = SurrogateModel(mlp_parts)
+        model: SurrogateModel = SurrogateModel(
+            mlp_parts,
+            pointwise=pointwise,
+        )
 
         return SurrogateModelTrainer(self.trainer).fit(
             model=model,
             data=self.data,
             autoencoders=self.autoencoders,
+            point_batch_size=(
+                DEFAULT_POINT_BATCH_SIZE
+                if self.point_batch_size is None
+                else self.point_batch_size
+            ),
             cancellation=self.cancellation,
             on_channel_complete=self._on_training_channel_complete,
         )

@@ -41,3 +41,4 @@ class RawModelArchitecture:
     map_shape: tuple[int, ...]
     channels: tuple[ChannelArchitecture, ...]
     fixed_autoencoders: FixedAutoencodersReference | None = None
+    pointwise: bool = False

@@ -24,11 +24,7 @@ def abort_executor(
     try:
         executor.abort()
     except (OSError, RuntimeError) as cleanup_error:
-        logger.exception(
-            "Simulation executor termination failed: %s detail=%s",
-            log_context,
-            cleanup_error,
-        )
+        logger.exception("Simulation executor termination failed: %s", log_context)
         raise RuntimeError(
             "Simulation stop was not confirmed; check the worker servers."
         ) from cleanup_error

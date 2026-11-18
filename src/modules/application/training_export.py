@@ -53,6 +53,7 @@ def save_training_result(
             "weight_decay": training.weight_decay,
             "num_epochs": training.num_epochs,
             "patience": training.patience,
+            "loss_function": training.loss_function,
         },
     }
 
@@ -68,9 +69,12 @@ def save_training_result(
         )
 
     else:
-        model_path = make_model_path(
-            "Combi_model" if fixed_autoencoders is not None else "Reference_model"
-        )
+        if model.pointwise:
+            model_path = make_model_path("Reference_model_pointwise")
+        elif fixed_autoencoders is not None:
+            model_path = make_model_path("Combi_model")
+        else:
+            model_path = make_model_path("Reference_model")
 
         save_bundle(
             path=model_path,

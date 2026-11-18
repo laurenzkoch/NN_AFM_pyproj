@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 ResultT = TypeVar("ResultT")
 
 
-def _convert_future(
+def _convert_future[ResultT](
     source: Future[dict[str, object]],
     decode: Callable[[dict[str, object]], ResultT],
 ) -> Future[ResultT]:
@@ -39,7 +39,7 @@ def _convert_future(
 
         try:
             result = decode(finished.result())
-        except BaseException as error:
+        except BaseException as error:  # noqa: BLE001 # Forward any failure so the target future always completes.
             target.set_exception(error)
         else:
             target.set_result(result)

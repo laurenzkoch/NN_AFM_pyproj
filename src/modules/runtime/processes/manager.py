@@ -94,12 +94,14 @@ class ProcessManager:
         self.process = None
 
     def is_running(self) -> bool:
-        tasklist = subprocess.run(["tasklist"], capture_output=True, text=True)
+        tasklist = subprocess.run(
+            ["tasklist"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
 
-        if Path(self.executable_name).name.lower() in tasklist.stdout.lower():
-            return True
-        else:
-            return False
+        return Path(self.executable_name).name.lower() in tasklist.stdout.lower()
 
     def wait_until_running(
         self,

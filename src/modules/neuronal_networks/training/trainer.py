@@ -5,9 +5,23 @@ import time
 
 import torch
 
+from src.config.config_mcad_parameters import AXIS_LIST
+from src.config.training_settings import LossFunction
+from src.modules.neuronal_networks.data.pointwise import (
+    DEFAULT_POINT_BATCH_SIZE,
+    POINT_FEATURE_NAMES,
+    MapAxes,
+    iter_point_batches,
+    operating_point_grid,
+)
 from src.modules.neuronal_networks.data.tensors import MachineDataTensor
 from src.modules.neuronal_networks.models.autoencoder import Conv3dAutoencoder
 from src.modules.neuronal_networks.models.mlp import MLP
+from src.modules.neuronal_networks.training.losses import (
+    RELATIVE_ERROR_MIN_DENOMINATOR,
+    TargetScale,
+    relative_squared_loss,
+)
 from src.modules.neuronal_networks.training.monitoring import (
     TrainingDetails,
     TrainingMonitor,
@@ -21,9 +35,11 @@ class NNTrainer:
     def __init__(
         self,
         learning_rate: float = 1e-3,  # not smaller than 0.00001
-        weight_decay: float = 1e-3,  #
+        weight_decay: float = 1e-3,
         num_epochs: int = 2000,
         patience: int = 50,
+        *,
+        loss_function: LossFunction = "mse",
     ) -> None:
         if type(patience) is not int or patience < 1:
             raise ValueError("patience must be a positive integer.")
@@ -48,6 +64,11 @@ class NNTrainer:
         # device
         self.torch_device = torch.device("cpu")
 
+        if loss_function not in ("mse", "relative_squared"):
+            raise ValueError("Unknown training loss function.")
+
+        self.loss_function: LossFunction = loss_function
+        self._target_scale: TargetScale | None = None
         # loss function
         self.criterion = torch.nn.MSELoss()
 
@@ -81,10 +102,18 @@ class NNTrainer:
         trained_autoencoder: Conv3dAutoencoder | None = None,
         *,
         cancellation: CancellationToken | None = None,
+        point_map_axes: MapAxes | None = None,
+        point_batch_size: int = DEFAULT_POINT_BATCH_SIZE,
+        target_scale: TargetScale | None = None,
     ) -> MLP | Conv3dAutoencoder:
 
         if cancellation is not None:
             cancellation.raise_if_requested()
+
+        if self.loss_function == "relative_squared" and target_scale is None:
+            raise ValueError("Relative loss requires physical target scaling.")
+
+        self._target_scale = target_scale
 
         if (
             isinstance(neuronal_network, Conv3dAutoencoder)
@@ -92,6 +121,58 @@ class NNTrainer:
         ):
             raise ValueError(
                 "trained_autoencoder cannot be used with Conv3dAutoencoder"
+            )
+
+        point_grid: torch.Tensor | None = None
+
+        if point_map_axes is not None:
+            if not isinstance(neuronal_network, MLP) or trained_autoencoder is not None:
+                raise ValueError(
+                    "Pointwise training requires an MLP without an autoencoder."
+                )
+
+            if neuronal_network.num_input_neurons != len(
+                POINT_FEATURE_NAMES
+            ) or neuronal_network.output_dims != (1,):
+                raise ValueError(
+                    "Pointwise training requires the configured point features "
+                    "and one scalar output per MLP."
+                )
+
+            if type(point_batch_size) is not int or point_batch_size < 1:
+                raise ValueError("Point batch size must be a positive integer.")
+
+            geometry: torch.Tensor = train_data.geometry_tensor
+            point_grid = operating_point_grid(
+                point_map_axes,
+                dtype=geometry.dtype,
+                device=geometry.device,
+            )
+            expected_map_shape: tuple[int, ...] = (
+                *(len(point_map_axes[name]) for name in AXIS_LIST),
+                1,
+            )
+
+            for split_name, split in (
+                ("train", train_data),
+                ("validation", validation_data),
+            ):
+                if (
+                    split.map_tensor.ndim != 5
+                    or tuple(split.map_tensor.shape[1:]) != expected_map_shape
+                ):
+                    raise ValueError(
+                        f"Pointwise {split_name} maps must match the grid "
+                        "and contain exactly one output channel."
+                    )
+
+            logger.info(
+                "Pointwise training configured: input_features=%d "
+                "batch_size=%d train_points=%d validation_points=%d",
+                len(POINT_FEATURE_NAMES),
+                point_batch_size,
+                train_data.map_tensor.numel(),
+                validation_data.map_tensor.numel(),
             )
 
         self.neuronal_network = neuronal_network
@@ -139,6 +220,12 @@ class NNTrainer:
             "learning_rate": self.learning_rate,
             "weight_decay": self.weight_decay,
             "fixed_autoencoder": trained_autoencoder is not None,
+            "loss_function": self.loss_function,
+            "relative_min_denominator": (
+                RELATIVE_ERROR_MIN_DENOMINATOR
+                if self.loss_function == "relative_squared"
+                else None
+            ),
         }
 
         monitor = TrainingMonitor(
@@ -150,6 +237,8 @@ class NNTrainer:
             trained_network: MLP | Conv3dAutoencoder = self._training_process(
                 cancellation=cancellation,
                 monitor=monitor,
+                point_grid=point_grid,
+                point_batch_size=point_batch_size,
             )
 
             if cancellation is not None:
@@ -173,17 +262,35 @@ class NNTrainer:
         *,
         cancellation: CancellationToken | None = None,
         monitor: TrainingMonitor | None = None,
+        point_grid: torch.Tensor | None = None,
+        point_batch_size: int = DEFAULT_POINT_BATCH_SIZE,
     ) -> MLP | Conv3dAutoencoder:
         for epoch in range(self.num_epochs):
             if cancellation is not None:
                 cancellation.raise_if_requested()
 
-            training_loss: float = self._train()
+            if point_grid is None:
+                training_loss = self._train()
 
-            if cancellation is not None:
-                cancellation.raise_if_requested()
+                if cancellation is not None:
+                    cancellation.raise_if_requested()
 
-            validation_loss: float = self._validation()
+                validation_loss = self._validation()
+            else:
+                training_loss = self._run_point_epoch(
+                    self.train_data,
+                    point_grid,
+                    batch_size=point_batch_size,
+                    training=True,
+                    cancellation=cancellation,
+                )
+                validation_loss = self._run_point_epoch(
+                    self.validation_data,
+                    point_grid,
+                    batch_size=point_batch_size,
+                    training=False,
+                    cancellation=cancellation,
+                )
 
             if cancellation is not None:
                 cancellation.raise_if_requested()
@@ -209,6 +316,59 @@ class NNTrainer:
             self.neuronal_network.load_state_dict(self.best_model_state)
 
         return self.neuronal_network
+
+    def _run_point_epoch(
+        self,
+        data: MachineDataTensor,
+        point_grid: torch.Tensor,
+        *,
+        batch_size: int,
+        training: bool,
+        cancellation: CancellationToken | None,
+    ) -> float:
+        network = self.neuronal_network
+        optimizer = self.optimizer
+
+        if not isinstance(network, MLP) or optimizer is None:
+            raise RuntimeError("Pointwise training requires an initialized MLP.")
+
+        network.train(training)
+        squared_error_sum: float = 0.0
+        point_count: int = 0
+
+        with torch.set_grad_enabled(training):
+            for batch in iter_point_batches(
+                data,
+                point_grid,
+                channel_index=0,
+                batch_size=batch_size,
+            ):
+                if cancellation is not None:
+                    cancellation.raise_if_requested()
+
+                if training:
+                    optimizer.zero_grad()
+
+                prediction: torch.Tensor = network(batch.inputs)
+                loss: torch.Tensor = self._checked_loss(batch.targets, prediction)
+                loss_value: float = self._finite_loss_value(
+                    loss,
+                    training=training,
+                )
+
+                if training:
+                    self._backward_and_step(loss, optimizer)
+
+                batch_points: int = batch.targets.numel()
+                squared_error_sum += loss_value * batch_points
+                point_count += batch_points
+
+                del prediction, loss, batch
+
+        if point_count == 0:
+            raise ValueError("No points were processed during the epoch.")
+
+        return squared_error_sum / point_count
 
     def _move_to_device(
         self,
@@ -254,45 +414,67 @@ class NNTrainer:
                 map_prediction = self.trained_autoencoder.decode(mlp_prediction)
                 small_map_pred = self._get_small_map(map_prediction)
                 small_map = self._get_small_map(data.map_tensor)
-                loss = self._checked_mse(small_map, small_map_pred)
+                loss = self._checked_loss(small_map, small_map_pred)
             else:
                 map_prediction = mlp_prediction
-                loss = self._checked_mse(data.map_tensor, map_prediction)
+                loss = self._checked_loss(data.map_tensor, map_prediction)
 
         elif (
             isinstance(self.neuronal_network, Conv3dAutoencoder)
             and self.trained_autoencoder is None
         ):
             map_prediction = self.neuronal_network(data.map_tensor)
-            loss = self._checked_mse(data.map_tensor, map_prediction)
+            loss = self._checked_loss(data.map_tensor, map_prediction)
         else:
             raise RuntimeError("Unknown neuronal network type")
 
-        if not bool(torch.isfinite(loss).item()):
-            phase: str = "training" if true_for_training else "validation"
+        loss_value: float = self._finite_loss_value(
+            loss,
+            training=true_for_training,
+        )
+
+        if true_for_training:
+            self._backward_and_step(loss, optimizer)
+
+        return loss_value
+
+    @staticmethod
+    def _finite_loss_value(
+        loss: torch.Tensor,
+        *,
+        training: bool,
+    ) -> float:
+        value: float = float(loss.detach().item())
+
+        if not math.isfinite(value):
+            phase: str = "training" if training else "validation"
             raise FloatingPointError(
-                f"Non-finite {phase} loss: {loss.item()}. "
+                f"Non-finite {phase} loss: {value}. "
                 "Check input data, normalization and model outputs."
             )
 
-        if true_for_training:
-            loss.backward()
+        return value
 
-            for name, parameter in self.neuronal_network.named_parameters():
-                gradient: torch.Tensor | None = parameter.grad
+    def _backward_and_step(
+        self,
+        loss: torch.Tensor,
+        optimizer: torch.optim.Optimizer,
+    ) -> None:
+        loss.backward()
 
-                if gradient is None:
-                    continue
+        for name, parameter in self.neuronal_network.named_parameters():
+            gradient: torch.Tensor | None = parameter.grad
 
-                if not bool(torch.isfinite(gradient).all().item()):
-                    raise FloatingPointError(
-                        f"Non-finite gradient in parameter '{name}'. "
-                        "Optimizer step was skipped."
-                    )
+            if gradient is None:
+                continue
 
-            optimizer.step()
+            if not bool(torch.isfinite(gradient).all().item()):
+                raise FloatingPointError(
+                    f"Non-finite gradient in parameter '{name}'. "
+                    "Optimizer step was skipped."
+                )
 
-        return float(loss.item())
+        optimizer.step()
 
     def _get_small_map(
         self,
@@ -328,7 +510,7 @@ class NNTrainer:
             .index_select(3, sparse_indices[2])
         )
 
-    def _checked_mse(
+    def _checked_loss(
         self,
         target: torch.Tensor,
         prediction: torch.Tensor,
@@ -336,14 +518,22 @@ class NNTrainer:
         if target.shape != prediction.shape:
             raise ValueError(
                 "Prediction and target shapes must match: "
-                f"map_prediction_validation={tuple(prediction.shape)}, "
+                f"prediction={tuple(prediction.shape)}, "
                 f"target={tuple(target.shape)}."
             )
 
         if target.numel() == 0:
             raise ValueError("Cannot calculate loss for empty tensors.")
 
-        return self.criterion(prediction, target)
+        if self.loss_function == "mse":
+            return self.criterion(prediction, target)
+
+        scale = self._target_scale
+
+        if scale is None:
+            raise RuntimeError("Relative loss has no target scaling.")
+
+        return relative_squared_loss(target, prediction, scale=scale)
 
     def _early_stopping(self, validation_loss: float) -> bool:
         if validation_loss < self.best_validation_loss - 1e-6:
@@ -353,7 +543,4 @@ class NNTrainer:
         else:
             self.epochs_without_improvement += 1
 
-        if self.epochs_without_improvement >= self.patience:
-            return True
-        else:
-            return False
+        return self.epochs_without_improvement >= self.patience

@@ -14,6 +14,7 @@ from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.data_management.hashing import file_sha256
 from src.modules.data_management.json_types import JSONValue
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
+from src.modules.neuronal_networks.data.pointwise import MapAxes
 from src.modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
     TrainValidationTestDataTensors,
@@ -21,6 +22,9 @@ from src.modules.neuronal_networks.data.tensors import (
 from src.modules.neuronal_networks.evaluation.metrics import (
     R2Report,
     calc_r_squared_report,
+)
+from src.modules.neuronal_networks.evaluation.prediction import (
+    predict_surrogate_maps,
 )
 from src.modules.neuronal_networks.models.autoencoder_collection import (
     AutoencoderCollection,
@@ -60,6 +64,8 @@ def _build_evaluation_split(
     machine_ids: tuple[str, ...],
     minimum: Tensor,
     denominator: Tensor,
+    *,
+    map_axes: MapAxes | None = None,
 ) -> EvaluationSplit:
     geometry: Tensor = data.geometry_tensor.detach().cpu().clone()
     reference: Tensor = data.map_tensor.detach().cpu().double()
@@ -101,13 +107,12 @@ def _build_evaluation_split(
     if isinstance(model, AutoencoderCollection):
         prediction = model.reconstruct(data.map_tensor).detach().cpu().double()
     else:
-        for part in model.submodels:
-            part.mlp.eval()
-
-            if part.cnn_autoencoder is not None:
-                part.cnn_autoencoder.eval()
-
-        prediction = model.get_prediction(data.geometry_tensor).detach().cpu().double()
+        prediction = (
+            predict_surrogate_maps(model, data, map_axes=map_axes)
+            .detach()
+            .cpu()
+            .double()
+        )
 
     if prediction.shape != reference.shape:
         raise ValueError("Prediction and map_reference_validation shapes must match.")
@@ -175,6 +180,7 @@ def save_evaluation(
             machine_ids=data.split_machine_ids["train"],
             minimum=data.target_minimum,
             denominator=data.target_denominator,
+            map_axes=data.map_axes,
         ),
         "validation": _build_evaluation_split(
             model=model,
@@ -182,6 +188,7 @@ def save_evaluation(
             machine_ids=data.split_machine_ids["validation"],
             minimum=data.target_minimum,
             denominator=data.target_denominator,
+            map_axes=data.map_axes,
         ),
     }
 
@@ -192,6 +199,7 @@ def save_evaluation(
             machine_ids=data.split_machine_ids["test"],
             minimum=data.target_minimum,
             denominator=data.target_denominator,
+            map_axes=data.map_axes,
         )
 
     axis_names: list[str] = list(AXIS_LIST)

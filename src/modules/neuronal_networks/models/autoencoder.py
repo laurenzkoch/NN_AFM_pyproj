@@ -1,7 +1,7 @@
+import itertools
 import math
 
-import torch.nn as nn
-from torch import Tensor
+from torch import Tensor, nn
 
 from src.config.config_mcad_parameters import MAP_SIZE
 
@@ -30,7 +30,7 @@ class Conv3dAutoencoder(nn.Module):
             raise ValueError("features must contain positive hidden feature counts.")
 
         if any(
-            current <= previous for previous, current in zip(features, features[1:])
+            current <= previous for previous, current in itertools.pairwise(features)
         ):
             raise ValueError("Hidden feature counts must be increasing.")
 

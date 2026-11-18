@@ -8,6 +8,7 @@ from collections.abc import Callable
 from threading import Event, Lock, Thread
 from time import monotonic
 from types import TracebackType
+from typing import Self
 
 from src.modules.simulation.distributed.client.worker_client import (
     WorkerClient,
@@ -58,7 +59,7 @@ class NetworkRunSession:
         self._timeouts: dict[WorkerClient, float] = {}
         self._disconnected: set[WorkerClient] = set()
 
-    def __enter__(self) -> NetworkRunSession:
+    def __enter__(self) -> Self:
         if self._closed or self._started:
             raise RuntimeError("The network session cannot be reused.")
 
@@ -156,7 +157,7 @@ class NetworkRunSession:
                     )
                     self._disconnected.add(client)
 
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 # Report unexpected failures before the heartbeat thread exits.
                 if self._stop.is_set() or self._is_cancelled():
                     return False
 

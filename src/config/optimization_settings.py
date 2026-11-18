@@ -32,3 +32,4 @@ class OptimizationSettings:
     resume_studies: tuple[tuple[str, str], ...] = ()
 
     training: TrainingSettings = field(default_factory=TrainingSettings)
+    point_batch_size: int | None = None

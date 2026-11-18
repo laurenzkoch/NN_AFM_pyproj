@@ -80,7 +80,9 @@ def create_raw_networks(
                 )
 
     return RawNetworks(
-        surrogate=(SurrogateModel(parts) if parts else None),
+        surrogate=(
+            SurrogateModel(parts, pointwise=architecture.pointwise) if parts else None
+        ),
         autoencoders=tuple(autoencoders),
         fixed_autoencoders=fixed_autoencoders,
     )

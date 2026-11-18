@@ -6,6 +6,7 @@ from pathlib import Path
 from src.config.config_mcad_parameters import AXIS_LIST
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
+from src.modules.neuronal_networks.data.pointwise import POINT_FEATURE_NAMES
 from src.modules.neuronal_networks.models.architecture import (
     AutoencoderArchitecture,
     ChannelArchitecture,
@@ -21,13 +22,13 @@ def _object(
     fields: set[str],
 ) -> dict[str, object]:
     if not isinstance(value, dict):
-        raise ValueError("Expected a raw-model JSON object.")
+        raise TypeError("Expected a raw-model JSON object.")
 
     result: dict[str, object] = {}
 
     for key, item in value.items():
         if not isinstance(key, str):
-            raise ValueError("Raw-model keys must be strings.")
+            raise TypeError("Raw-model keys must be strings.")
 
         result[key] = item
 
@@ -99,6 +100,8 @@ def _autoencoder(
 def _mlp(
     value: object,
     output_dims: tuple[int, ...],
+    *,
+    input_count: int,
 ) -> MLPArchitecture:
     entry = _object(
         value,
@@ -118,7 +121,7 @@ def _mlp(
         output_dims=_dimensions(entry["output_dims"]),
     )
 
-    if result.num_input_neurons != len(MACHINE_DEFINITION):
+    if result.num_input_neurons != input_count:
         raise ValueError("Raw MLP input dimension differs from the feature schema.")
 
     if result.output_dims != output_dims:
@@ -192,8 +195,13 @@ def load_raw_model(path: Path) -> RawModelArchitecture:
     if payload["activation"] != "ReLU":
         raise ValueError("Unsupported raw-model activation.")
 
+    pointwise: bool = payload["model_kind"] == "pointwise_surrogate"
+    feature_names: tuple[str, ...] = (
+        POINT_FEATURE_NAMES if pointwise else tuple(MACHINE_DEFINITION)
+    )
+
     for name, expected in (
-        ("feature_names", MACHINE_DEFINITION),
+        ("feature_names", feature_names),
         ("channel_names", OUTPUT_NEURON_LIST),
         ("axis_names", AXIS_LIST),
     ):
@@ -202,7 +210,7 @@ def load_raw_model(path: Path) -> RawModelArchitecture:
 
     kind: RawModelKind
 
-    if payload["model_kind"] == "surrogate":
+    if payload["model_kind"] == "surrogate" or pointwise:
         kind = "surrogate"
 
     elif payload["model_kind"] == "autoencoders":
@@ -236,6 +244,9 @@ def load_raw_model(path: Path) -> RawModelArchitecture:
         if entry["name"] != name:
             raise ValueError("Raw-model channel order differs.")
 
+        if pointwise and entry["autoencoder"] is not None:
+            raise ValueError(f"Pointwise raw model contains a CNN: {name}")
+
         cnn = (
             _autoencoder(
                 entry["autoencoder"],
@@ -252,11 +263,17 @@ def load_raw_model(path: Path) -> RawModelArchitecture:
                 raise ValueError("An autoencoder collection requires only CNN entries.")
 
         else:
-            output_dims = (cnn.latent_dim,) if cnn is not None else (*map_shape, 1)
+            output_dims: tuple[int, ...] = (*map_shape, 1)
+
+            if pointwise:
+                output_dims = (1,)
+            elif cnn is not None:
+                output_dims = (cnn.latent_dim,)
 
             mlp = _mlp(
                 entry["mlp"],
                 output_dims,
+                input_count=len(feature_names),
             )
 
         channels.append(
@@ -287,4 +304,5 @@ def load_raw_model(path: Path) -> RawModelArchitecture:
         map_shape=map_shape,
         channels=tuple(channels),
         fixed_autoencoders=reference,
+        pointwise=pointwise,
     )

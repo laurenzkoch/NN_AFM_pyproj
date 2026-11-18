@@ -31,7 +31,7 @@ def validate_resume_config(
     current_config: dict[str, object],
 ) -> None:
     if not isinstance(saved_config, dict) or not isinstance(saved_fingerprint, str):
-        raise ValueError("The study has no valid recorded experiment configuration.")
+        raise TypeError("The study has no valid recorded experiment configuration.")
 
     if canonical_hash(saved_config) != saved_fingerprint:
         raise ValueError("The recorded experiment fingerprint is inconsistent.")
@@ -51,7 +51,7 @@ def validate_resume_config(
     current_sources = current_config.get("implementation")
 
     if not isinstance(saved_sources, dict) or not isinstance(current_sources, dict):
-        raise ValueError("The experiment implementation hashes are missing.")
+        raise TypeError("The experiment implementation hashes are missing.")
 
     for sources in (saved_sources, current_sources):
         if not sources or any(
@@ -119,7 +119,7 @@ def find_matching_study(
                 saved_fingerprint=recorded_fingerprint,
                 current_config=current_config,
             )
-        except ValueError as error:
+        except (TypeError, ValueError) as error:
             logger.debug(
                 "Study %s does not match: %s",
                 study_name,
