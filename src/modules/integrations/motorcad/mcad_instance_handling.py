@@ -5,6 +5,7 @@ import os
 from multiprocessing.queues import Queue as ProcessQueue
 from multiprocessing.util import Finalize
 from pathlib import Path
+from threading import Timer
 from time import perf_counter
 
 from src.config.config_logging import setup_worker_logging
@@ -20,6 +21,8 @@ logger = logging.getLogger(__name__)
 
 _mcad_instance: MCADProcessor | None = None
 MAX_LOAD_POINTS_PER_INSTANCE: int = 500
+MCAD_SHUTDOWN_TIMEOUT_SECONDS: float = 30.0
+MCAD_SHUTDOWN_TIMEOUT_EXIT_CODE: int = 124
 
 _completed_load_points: int = 0
 _restart_log_queue: ProcessQueue[logging.LogRecord] | None = None
@@ -55,7 +58,7 @@ def init_mcad_instance(
         if not _cleanup_registered:
             Finalize(
                 None,
-                shutdown_mcad_instance,
+                _finalize_mcad_instance,
                 exitpriority=20,
             )
             _cleanup_registered = True
@@ -127,6 +130,30 @@ def get_mcad_instance() -> MCADProcessor:
         raise RuntimeError("Worker MCAD instance not initialized.")
 
     return _mcad_instance
+
+
+def _finalize_mcad_instance() -> None:
+    """Bound the Motor-CAD cleanup when an owned pool process exits."""
+    if _mcad_instance is None:
+        return
+
+    watchdog = Timer(
+        MCAD_SHUTDOWN_TIMEOUT_SECONDS,
+        os._exit,
+        args=(MCAD_SHUTDOWN_TIMEOUT_EXIT_CODE,),
+    )
+    watchdog.daemon = True
+    watchdog.start()
+
+    try:
+        logger.info(
+            "Motor-CAD final shutdown: pid=%d timeout_s=%.1f",
+            os.getpid(),
+            MCAD_SHUTDOWN_TIMEOUT_SECONDS,
+        )
+        shutdown_mcad_instance()
+    finally:
+        watchdog.cancel()
 
 
 def shutdown_mcad_instance(

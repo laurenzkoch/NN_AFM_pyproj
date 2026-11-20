@@ -35,11 +35,14 @@ class TaskStore:
 
             if "result" not in columns:
                 connection.execute("ALTER TABLE tasks ADD COLUMN result TEXT")
-
             if "error" not in columns:
                 connection.execute("ALTER TABLE tasks ADD COLUMN error TEXT")
             if "run_id" not in columns:
                 connection.execute("ALTER TABLE tasks ADD COLUMN run_id TEXT")
+            if "acknowledged" not in columns:
+                connection.execute(
+                    "ALTER TABLE tasks ADD COLUMN acknowledged INTEGER NOT NULL DEFAULT 0"
+                )
 
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_tasks_run_status "
@@ -47,6 +50,9 @@ class TaskStore:
             )
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS cancelled_runs (run_id TEXT PRIMARY KEY)"
+            )
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS finished_runs (run_id TEXT PRIMARY KEY)"
             )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_tasks_pending_run "
@@ -116,7 +122,8 @@ class TaskStore:
     def get(self, task_id: str) -> dict[str, object] | None:
         with self._connection() as connection:
             row = connection.execute(
-                "SELECT status, result, error, run_id FROM tasks WHERE task_id = ?",
+                "SELECT status, result, error, run_id, acknowledged "
+                "FROM tasks WHERE task_id = ?",
                 (task_id,),
             ).fetchone()
 
@@ -129,13 +136,48 @@ class TaskStore:
             "status": str(row[0]),
             "result": None if row[1] is None else json.loads(row[1]),
             "error": row[2],
+            "acknowledged": bool(row[4]),
         }
+
+    def acknowledge_result(self, run_id: str, task_id: str) -> bool:
+        run_id = parse_run_id(run_id)
+
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT status, acknowledged FROM tasks "
+                "WHERE run_id = ? AND task_id = ?",
+                (run_id, task_id),
+            ).fetchone()
+
+            if row is None:
+                return False
+
+            if row[0] != "completed":
+                raise TaskConflictError("Only completed results can be acknowledged.")
+
+            if not row[1]:
+                connection.execute(
+                    "UPDATE tasks SET result = NULL, acknowledged = 1 "
+                    "WHERE run_id = ? AND task_id = ?",
+                    (run_id, task_id),
+                )
+
+            return True
 
     def ensure_run_available(self, run_id: str) -> None:
         run_id = parse_run_id(run_id)
 
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
+
+            if (
+                connection.execute(
+                    "SELECT 1 FROM finished_runs WHERE run_id = ?", (run_id,)
+                ).fetchone()
+                is not None
+            ):
+                raise TaskConflictError("The simulation run has already finished.")
 
             if (
                 connection.execute(
@@ -156,6 +198,29 @@ class TaskStore:
                 is not None
             ):
                 raise TaskConflictError("The worker is busy with another run.")
+
+    def is_run_finished(self, run_id: str) -> bool:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM finished_runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            return row is not None
+
+    def ensure_run_drained(self, run_id: str) -> None:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM tasks WHERE run_id = ? "
+                "AND status IN ('queued', 'running') LIMIT 1",
+                (run_id,),
+            ).fetchone()
+            if row is not None:
+                raise TaskConflictError("The simulation run still has pending tasks.")
+
+    def mark_run_finished(self, run_id: str) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                "INSERT OR IGNORE INTO finished_runs (run_id) VALUES (?)", (run_id,)
+            )
 
     def cancel_run(self, run_id: str) -> int:
         run_id = parse_run_id(run_id)
@@ -197,8 +262,8 @@ class TaskStore:
             cursor = connection.execute(
                 "UPDATE tasks SET status = 'failed', "
                 "result = NULL, error = ? "
-                "WHERE status = 'running'",
-                ("Previous worker server stopped before saving a result.",),
+                "WHERE status IN ('queued', 'running')",
+                ("Previous worker server stopped before completing the task.",),
             )
 
             return cursor.rowcount
@@ -206,15 +271,27 @@ class TaskStore:
     def claim_next(
         self,
         setup_fingerprint: str,
+        *,
+        run_id: str | None = None,
     ) -> SimulationTask | None:
+        if run_id is None:
+            query = (
+                "SELECT task_id, payload FROM tasks "
+                "WHERE status = 'queued' ORDER BY rowid LIMIT 1"
+            )
+            parameters: tuple[str, ...] = ()
+        else:
+            query = (
+                "SELECT task_id, payload FROM tasks "
+                "WHERE status = 'queued' AND run_id = ? ORDER BY rowid LIMIT 1"
+            )
+            parameters = (run_id,)
+
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
 
             while True:
-                row = connection.execute(
-                    "SELECT task_id, payload FROM tasks "
-                    "WHERE status = 'queued' ORDER BY rowid LIMIT 1"
-                ).fetchone()
+                row = connection.execute(query, parameters).fetchone()
 
                 if row is None:
                     return None

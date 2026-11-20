@@ -19,6 +19,7 @@ from src.config.config_mcad_parameters import (
 )
 from src.config.config_paths import PATH_MCAD_BASEFILE, PATH_MCAD_EXE
 from src.modules.domain.reference_run import ReferenceRunResult
+from src.modules.geometry.geometry_validation import geometry_rejection_reason
 from src.modules.integrations.motorcad.mcad_errors import (
     MCADCalculationError,
     MCADCleanupError,
@@ -42,124 +43,18 @@ def _design_to_string(
 
 
 def test_boundary_conditions(parameter_list: list[str], values: list[float]) -> bool:
-    keys = parameter_list
-
-    if len(keys) != len(values):
-        logger.error("The number of keys does not match the number of values.")
+    if len(parameter_list) != len(values):
         raise ValueError("The number of keys does not match the number of values.")
 
-    parameter_dict = {k: float(v) for k, v in zip(keys, values)}
-
-    # radial - stator
-    stator_lam_dia = parameter_dict["Stator_Lam_Dia"]
-    stator_bore = parameter_dict["Stator_Bore"]
-    slot_width = parameter_dict["Slot_Width"]
-
-    # radial - rotor
-    afm_d_rotor = parameter_dict["AFM_D_Rotor"]
-    shaft_dia = parameter_dict["Shaft_Dia"]
-    shaft_hole_diameter = parameter_dict["Shaft_Hole_Diameter"]
-    magnet_embed_depth = parameter_dict["Magnet_Embed_Depth"]
-    magnet_thickness = parameter_dict["Magnet_Thickness"]
-
-    # axial
-    motor_length = parameter_dict["Motor_Length"]
-    stator_lam_length = parameter_dict["Stator_Lam_Length"]
-    slot_depth = parameter_dict["Slot_Depth"]
-    rotor_lam_length = parameter_dict["Rotor_Lam_Length"]
-    magnet_length = parameter_dict["Magnet_Length"]
-
-    # winding
-    slot_opening = parameter_dict["Slot_Opening"]
-    tooth_tip_depth = parameter_dict["Tooth_Tip_Depth"]
-    slot_number = int(parameter_dict["Slot_Number"])
-    pole_number = int(parameter_dict["Pole_Number"])
-    airgap = parameter_dict["Airgap"]
-    magphases = int(parameter_dict["MagPhases"])
-
-    dia_mag_i = afm_d_rotor - 2 * magnet_embed_depth - 2 * magnet_thickness
-    dia_mag_a = afm_d_rotor - 2 * magnet_embed_depth
-    activ_length = min(stator_lam_dia, dia_mag_a) - max(stator_bore, dia_mag_i)
-    stator_width_per_slot = math.pi * stator_bore / slot_number
-    pole_pairs = int(pole_number / 2)
-    winding_gcd = math.gcd(slot_number, pole_pairs)
-    winding_ratio = slot_number / magphases / winding_gcd
-
-    # operation points
-    phaseadvanced = parameter_dict["PhaseAdvance"]
-
-    tol = 1e-6  # mm
-
-    # radial - stator
-    if stator_bore >= stator_lam_dia:
-        logger.warning(
-            "Warning: Stator bore is greater than stator lamination diameter."
-        )
-        return False
-    if stator_bore <= shaft_dia:
-        logger.warning("Warning: Stator bore is less than shaft diameter.")
+    parameters = dict(zip(parameter_list, values, strict=True))
+    reason = geometry_rejection_reason(parameters)
+    if reason is not None:
+        logger.warning("Motor-CAD geometry rejected: %s", reason)
         return False
 
-    # radial - rotor
-    if dia_mag_i <= shaft_dia:
-        logger.warning(
-            "Warning: Magnets too thick for rotor diameter "
-            "or rotor diameter is less than shaft diameter."
-        )
-        return False
-    if shaft_hole_diameter >= stator_lam_dia:
-        logger.warning(
-            "Warning: Shaft hole diameter is greater than stator lamination diameter."
-        )
-        return False
-
-    # axial
-    if (
-        motor_length
-        < (2 * (stator_lam_length + airgap + magnet_length) + rotor_lam_length) - tol
-    ):
-        logger.warning("Warning: Motor length is too short.")
-        return False
-    if slot_depth >= stator_lam_length:
-        logger.warning("Warning: Slot depth is greater than stator lamination length.")
-        return False
-    if rotor_lam_length < 0.25 or magnet_length < 0.25:
-        logger.warning("Axial length of rotor/stator/magnets too short")
-        return False
-
-    # winding
-    if not winding_ratio.is_integer() or winding_ratio < 1:
-        logger.warning(
-            "Winding is not feasible. "
-            "Slot_Number / MagPhases / gcd(Pole_Number, Slot_Number) "
-            "= %s / %s / %s = %.6f.",
-            slot_number,
-            magphases,
-            winding_gcd,
-            winding_ratio,
-        )
-        return False
-    if slot_width >= stator_width_per_slot:
-        logger.warning("Warning: Slot width is greater than stator width per slot.")
-        return False
-    if tooth_tip_depth >= slot_depth:
-        logger.warning("Warning: Tooth tip depth is greater than stator tip depth.")
-        return False
-    if slot_opening > slot_width:
-        logger.warning("Warning: Slot opening is greater than slot width.")
-        return False
-
-    # magnet length
-    if activ_length <= 0:
-        logger.warning("Warning: Magnet length is less than 0")
-        return False
-
-    # operation points
-    if phaseadvanced < 0 or phaseadvanced >= 90:
-        logger.warning(
-            "Warning: Phase advance is out of bounds. "
-            "It should be in the range [0, 90)."
-        )
+    phase_advance = parameters["PhaseAdvance"]
+    if not 0 <= phase_advance < 90:
+        logger.warning("Phase advance must be in [0, 90).")
         return False
 
     return True

@@ -1,4 +1,5 @@
 import logging
+from subprocess import SubprocessError
 from types import TracebackType
 from typing import Self
 
@@ -13,7 +14,12 @@ class EDUVPNProcessor(ProcessManager):
         super().__init__(path_exe=PATH_eduVPN_EXE)
 
     def __enter__(self) -> Self:
-        self.start()
+        try:
+            self.start()
+        except BaseException as error:
+            self._stop_after_run(error)
+            raise
+
         return self
 
     def __exit__(
@@ -22,7 +28,17 @@ class EDUVPNProcessor(ProcessManager):
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
-        self.stop()
+        self._stop_after_run(exc_val)
+
+    def _stop_after_run(self, original_error: BaseException | None) -> None:
+        try:
+            self.stop()
+        except (OSError, RuntimeError, SubprocessError) as cleanup_error:
+            if original_error is None:
+                raise
+
+            original_error.add_note(f"Could not stop eduVPN: {cleanup_error}")
+            logger.exception("Could not stop eduVPN")
 
     def start(self) -> Self:
         if self.is_running():

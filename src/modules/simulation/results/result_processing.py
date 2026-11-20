@@ -12,6 +12,7 @@ from src.modules.integrations.motorcad.mcad_errors import (
     MCADResultError,
 )
 from src.modules.runtime.cancellation import CancellationToken
+from src.modules.simulation.execution.contracts import AcknowledgedResultFuture
 from src.modules.simulation.results.result_cache import ResultCache
 from src.modules.simulation.simulation_types import PendingRequest
 
@@ -77,6 +78,9 @@ def store_load_result(
             result_cache.csv_path,
         )
         raise
+
+    if isinstance(request.future, AcknowledgedResultFuture):
+        request.future.acknowledge_consumed_result()
 
     logger.debug(
         "Load result stored: %s turnaround_s=%.3f count=%d csv=%s",

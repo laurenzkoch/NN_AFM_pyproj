@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from multiprocessing.queues import Queue as ProcessQueue
 from pathlib import Path
-from typing import Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -19,7 +18,12 @@ from src.config.config_paths import (
     PATH_MCAD_DATA,
     PATH_TEMP_FILES,
 )
+from src.config.simulation_settings import (
+    DEFAULT_SIMULATION_TIMEOUTS,
+    SimulationTimeouts,
+)
 from src.modules.data_management.simulation_metadata import (
+    SimulationMetadata,
     build_simulation_metadata,
 )
 from src.modules.integrations.eduvpn import EDUVPNProcessor
@@ -31,8 +35,6 @@ from src.modules.simulation.execution.contracts import SimulationExecutor
 from src.modules.simulation.generators.machine_generator import AFMMachineGenerator
 from src.modules.simulation.generators.map_generator import map_generator
 from src.modules.simulation.simulation import MCADSimulation
-
-GeneratorType = Literal["v1", "v2"]
 
 logger = logging.getLogger(__name__)
 
@@ -56,11 +58,14 @@ class SimulationSeries:
         cancellation: CancellationToken | None = None,
         *,
         executor_factory: Callable[[], SimulationExecutor] | None = None,
+        timeouts: SimulationTimeouts = DEFAULT_SIMULATION_TIMEOUTS,
+        setup_metadata: SimulationMetadata | None = None,
     ) -> None:
         self.jobs: tuple[SimulationJob, ...] = jobs
         self.gen_type: str = gen_type
         self.num_workers: int = num_workers
         self.executor_factory = executor_factory
+        self.timeouts = timeouts
 
         self.progress_queue: ProcessQueue[PipelineEvent] = progress_queue
         self.log_queue: ProcessQueue[logging.LogRecord] = log_queue
@@ -68,16 +73,20 @@ class SimulationSeries:
             cancellation if cancellation is not None else CancellationToken()
         )
 
-        self._prepared: bool = False
+        self._configured_setup_metadata = setup_metadata
+        self._prepared_setup_metadata: SimulationMetadata | None = None
         self.temp_root: Path | None = None
 
     def prepare_output(self) -> None:
-        self._prepared = False
-        build_simulation_metadata()
-        self._prepared = True
+        self._prepared_setup_metadata = None
+        setup = self._configured_setup_metadata
+        self._prepared_setup_metadata = (
+            build_simulation_metadata() if setup is None else setup
+        )
 
     def run(self) -> None:
-        if not self._prepared:
+        setup = self._prepared_setup_metadata
+        if setup is None:
             raise RuntimeError("The results files have not been prepared.")
 
         for index, job in enumerate(self.jobs, start=1):
@@ -112,6 +121,8 @@ class SimulationSeries:
                 temp_root=self.temp_root,
                 cancellation=self.cancellation,
                 executor_factory=self.executor_factory,
+                timeouts=self.timeouts,
+                setup_metadata=setup,
             )
 
             self.cancellation.raise_if_requested()
@@ -136,12 +147,14 @@ class SimulationPipeline(MyPipeline):
         self,
         design_combinations: Sequence[tuple[int, int]],
         start_eduvpn: bool = True,
-        gen_type: str = "v1",
+        gen_type: str = "v2",
         csv_paths: Sequence[str | Path] | None = None,
         num_workers: int = 4,
         ui_factory: PipelineUIFactory | None = None,
         *,
         executor_factory: Callable[[], SimulationExecutor] | None = None,
+        timeouts: SimulationTimeouts = DEFAULT_SIMULATION_TIMEOUTS,
+        setup_metadata: SimulationMetadata | None = None,
     ) -> None:
         combinations = self._validate_combinations(
             design_combinations,
@@ -198,6 +211,8 @@ class SimulationPipeline(MyPipeline):
             log_queue=self.log_queue,
             cancellation=self.cancellation,
             executor_factory=executor_factory,
+            timeouts=timeouts,
+            setup_metadata=setup_metadata,
         )
 
     def run(self) -> None:
@@ -267,15 +282,10 @@ class SimulationPipeline(MyPipeline):
         if any(type(value) is not int or value < 1 for value in counts):
             raise ValueError("Design numbers must be positive integers.")
 
-        match gen_type:
-            case "v1":
-                designs = num_base_designs * num_lam_designs**3
-            case "v2":
-                designs = num_base_designs * num_lam_designs
-            case _:
-                raise ValueError(f"Unknown generator type: {gen_type}")
+        if gen_type != "v2":
+            raise ValueError(f"Only generator type v2 is supported: {gen_type}")
 
-        return designs * math.prod(MAP_SIZE)
+        return num_base_designs * num_lam_designs * math.prod(MAP_SIZE)
 
     @staticmethod
     def _create_job_csv_path(

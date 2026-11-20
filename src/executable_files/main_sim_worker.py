@@ -71,16 +71,17 @@ def main() -> None:
                 )
 
             with TemporaryDirectory(prefix="NN_AFM_worker_") as directory:
-                executor = ProcessPoolExecutor(
-                    max_workers=args.workers,
-                    mp_context=context,
-                    initializer=initialize_task_worker,
-                    initargs=(
-                        log_queue,
-                        Path(directory),
-                        fingerprint,
-                    ),
-                )
+                temp_root = Path(directory)
+
+                def create_executor() -> ProcessPoolExecutor:
+                    return ProcessPoolExecutor(
+                        max_workers=args.workers,
+                        mp_context=context,
+                        initializer=initialize_task_worker,
+                        initargs=(log_queue, temp_root, fingerprint),
+                    )
+
+                executor = create_executor()
 
                 runtime = WorkerRuntime(
                     task_store=task_store,
@@ -89,6 +90,7 @@ def main() -> None:
                     max_workers=args.workers,
                     stop_processes=executor.kill_workers,
                     lease=RunLease(timeout_seconds=300.0),
+                    executor_factory=create_executor,
                 )
 
                 try:
@@ -101,6 +103,7 @@ def main() -> None:
                         on_tick=runtime.tick,
                         runtime_status=runtime.status,
                         cancel_run=runtime.cancel_run,
+                        finish_run=runtime.finish_run,
                         renew_run=runtime.renew_run,
                         register_task=runtime.register_task,
                     ) as server:
@@ -114,18 +117,12 @@ def main() -> None:
                             server.serve_forever(poll_interval=0.2)
                         except KeyboardInterrupt:
                             print(
-                                "Stopping; waiting for submitted tasks.",
+                                "Stopping worker and its Motor-CAD processes.",
                                 flush=True,
                             )
 
                 finally:
                     runtime.stop()
-                    executor.shutdown(
-                        wait=True,
-                        cancel_futures=True,
-                    )
-                    runtime.collect_finished()
-
         finally:
             listener.stop()
 

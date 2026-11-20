@@ -66,6 +66,8 @@ class WorkerClient:
         method: str,
         path: str,
         payload: SimulationTask | None = None,
+        *,
+        timeout_seconds: float | None = None,
     ) -> dict[str, object]:
         body = (
             None
@@ -88,7 +90,11 @@ class WorkerClient:
                 connection_type(
                     self._host,
                     self._port,
-                    timeout=self.timeout_seconds,
+                    timeout=(
+                        self.timeout_seconds
+                        if timeout_seconds is None
+                        else timeout_seconds
+                    ),
                 )
             ) as connection:
                 connection.request(
@@ -197,6 +203,16 @@ class WorkerClient:
 
         return float(timeout)
 
+    def finish_run(self, run_id: str) -> None:
+        run_id = parse_run_id(run_id)
+        result = self._request(
+            "POST",
+            f"/runs/{run_id}/finish",
+            timeout_seconds=max(self.timeout_seconds, 60.0),
+        )
+        if result.get("run_id") != run_id or result.get("status") != "finished":
+            raise WorkerClientError("The worker did not confirm run completion.")
+
     def cancel_run(self, run_id: str) -> dict[str, object]:
         run_id = parse_run_id(run_id)
 
@@ -208,11 +224,29 @@ class WorkerClient:
         if (
             result.get("run_id") != run_id
             or result.get("status") != "cancelled"
-            or result.get("restart_required") is not True
+            or type(result.get("restart_required")) is not bool
         ):
             raise WorkerClientError("The worker did not confirm run cancellation.")
 
         return result
+
+    def acknowledge_task(self, run_id: str, task_id: str) -> None:
+        run_id = parse_run_id(run_id)
+        if not task_id.strip():
+            raise ValueError("A task ID is required.")
+
+        result = self._request(
+            "POST",
+            f"/runs/{run_id}/tasks/{quote(task_id, safe='')}/ack",
+        )
+        if (
+            result.get("run_id") != run_id
+            or result.get("task_id") != task_id
+            or result.get("acknowledged") is not True
+        ):
+            raise WorkerClientError(
+                "The worker did not confirm result acknowledgement."
+            )
 
     def get_task(self, task_id: str) -> dict[str, object]:
         if not task_id.strip():

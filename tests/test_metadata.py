@@ -123,6 +123,28 @@ def test_native_output_and_adopted_output_are_distinct(
         adopt(legacy, metadata, write=True)
 
 
+def test_resume_validates_existing_csv_without_loading_dataframe(
+    tmp_path: Path,
+    metadata: SimulationMetadata,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "existing.csv"
+    legacy_csv(path)
+    module.write_metadata(path, metadata)
+
+    def fail_if_dataframe_is_loaded(path: Path) -> None:
+        raise AssertionError(f"Loaded an entire CSV during resume: {path}")
+
+    monkeypatch.setattr(module, "validate_result_csv", fail_if_dataframe_is_loaded)
+    module.prepare_result_csv(path, metadata)
+
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write("1;2\n")
+
+    with pytest.raises(ValueError, match="Wrong result width"):
+        module.prepare_result_csv(path, metadata)
+
+
 def test_corrupt_fingerprint_and_orphan_sidecar_rejected(
     tmp_path: Path, metadata: SimulationMetadata
 ) -> None:

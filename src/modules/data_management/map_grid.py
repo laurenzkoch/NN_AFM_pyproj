@@ -67,6 +67,35 @@ class MapGrid:
             map_size=MAP_SIZE,
         )
 
+    @classmethod
+    def from_operating_points(cls, points: NDArray[np.float64]) -> MapGrid | None:
+        """Describe the points if they form an evenly spaced Cartesian grid."""
+        if points.ndim != 2 or points.shape[1] != 3 or len(points) == 0:
+            raise ValueError("Operating points must have shape (N, 3), with N > 0.")
+
+        if not np.isfinite(points).all() or (points[:, 0] < 0).any():
+            raise ValueError("Invalid operating-point coordinates.")
+
+        speed = np.unique(points[:, 0])
+        q_axis = np.unique(points[:, 1])
+        d_axis = np.unique(points[:, 2])
+        sizes = (len(speed), len(q_axis), len(d_axis))
+
+        if math.prod(sizes) != len(np.unique(points, axis=0)):
+            return None
+
+        for axis in (speed, q_axis, d_axis):
+            expected = np.linspace(axis[0], axis[-1], len(axis))
+            if not np.allclose(axis, expected, rtol=1e-12, atol=1e-12):
+                return None
+
+        return cls(
+            shaft_speed_norm=(float(speed[0]), float(speed[-1])),
+            q_current_density=(float(q_axis[0]), float(q_axis[-1])),
+            d_current_density=(float(d_axis[0]), float(d_axis[-1])),
+            map_size=sizes,
+        )
+
     def to_payload(self) -> MapGridPayload:
         payload: MapGridPayload = {
             "shaft_speed_norm": [value for value in self.shaft_speed_norm],

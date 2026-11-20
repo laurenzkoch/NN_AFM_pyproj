@@ -19,4 +19,4 @@ PATH_MCAD_EXE: Path = Path(
     "C:\\Program Files\\AnsysMotorCAD\\v252\\Motor-CAD_2025_2_1.exe"
 )
 MCAD_DEPENDENCY_REVISION = "materials_and_solver_2026_10_13"
-MCAD_DEPENDENCY_FILES: tuple[Path, ...] = ()
+MCAD_DEPENDENCY_FILES: tuple[tuple[str, Path], ...] = ()

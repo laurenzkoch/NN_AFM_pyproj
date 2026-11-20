@@ -11,11 +11,15 @@ import numpy as np
 import pytest
 
 from src.config.config_mcad_parameters import MAP_SIZE
+from src.config.simulation_settings import SimulationSettings
+from src.executable_files.main_mcad_sim import SETTINGS
+from src.modules.application import simulation_run
 from src.modules.data_management.simulation_metadata import SimulationMetadata
 from src.modules.domain.reference_run import ReferenceRunResult
 from src.modules.runtime.events import EventType, PipelineEvent
 from src.modules.simulation import sim_pipeline as pipelines
 from src.modules.simulation import simulation as simulations
+from src.modules.simulation.distributed.client.worker_client import WorkerClient
 
 type EventQueues = tuple[ProcessQueue[PipelineEvent], ProcessQueue[logging.LogRecord]]
 
@@ -31,15 +35,43 @@ def assert_queues_closed(
         logs.put(logging.makeLogRecord({"msg": "queue closure test"}))
 
 
-@pytest.mark.parametrize(
-    "kind,bases,lambdas,expected", [("v1", 2, 3, 54), ("v2", 2, 3, 6)]
-)
-def test_point_count_formulas(
-    kind: str, bases: int, lambdas: int, expected: int
+def test_default_simulation_starts_locally_without_worker_token(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert pipelines.SimulationPipeline._count_points(
-        bases, lambdas, kind
-    ) == expected * math.prod(MAP_SIZE)
+    monkeypatch.delenv("NN_AFM_WORKER_TOKEN", raising=False)
+    monkeypatch.setattr(simulation_run, "configure_application_logging", lambda: None)
+    modes: list[tuple[bool, bool]] = []
+
+    def run_configured(
+        settings: SimulationSettings,
+        args: simulation_run.SimulationArguments,
+        clients: list[WorkerClient],
+        *,
+        wait_for_connection: bool,
+    ) -> None:
+        assert settings is SETTINGS
+        assert args.workers == SETTINGS.local_workers
+        modes.append((bool(clients), wait_for_connection))
+
+    monkeypatch.setattr(simulation_run, "_run_configured_simulation", run_configured)
+    simulation_run.run_simulation(SETTINGS, argv=[])
+
+    assert modes == [(False, False)]
+
+
+def test_v2_point_count() -> None:
+    assert pipelines.SimulationPipeline._count_points(2, 3, "v2") == (
+        6 * math.prod(MAP_SIZE)
+    )
+
+
+def test_v1_is_rejected_before_start() -> None:
+    with pytest.raises(ValueError, match="Only generator type v2"):
+        pipelines.SimulationPipeline(
+            design_combinations=[(1, 1)],
+            start_eduvpn=False,
+            gen_type="v1",
+        )
 
 
 @pytest.mark.parametrize(

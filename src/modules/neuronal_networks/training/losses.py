@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from torch import Tensor
 
-RELATIVE_ERROR_MIN_DENOMINATOR: float = 1e-6
+RELATIVE_ERROR_MIN_DENOMINATOR: float = 1e-2
 
 
 @dataclass(frozen=True, slots=True)

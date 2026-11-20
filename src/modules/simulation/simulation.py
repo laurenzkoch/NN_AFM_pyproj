@@ -18,13 +18,23 @@ from numpy.typing import NDArray
 
 from src.config.config_mcad_parameters import DEFAULT_VALUES
 from src.config.config_paths import PATH_DATA_MCAD_RESULTS
+from src.config.simulation_settings import (
+    DEFAULT_SIMULATION_TIMEOUTS,
+    SimulationTimeouts,
+)
 from src.modules.data_management.simulation_metadata import (
+    SimulationMetadata,
     build_simulation_metadata,
+    metadata_for_operating_points,
 )
 from src.modules.domain.reference_run import ReferenceRunResult
+from src.modules.geometry.geometry_validation import geometry_rejection_reason
 from src.modules.runtime.cancellation import CancellationToken
 from src.modules.runtime.events import EventType, PipelineEvent
-from src.modules.simulation.execution.contracts import SimulationExecutor
+from src.modules.simulation.execution.contracts import (
+    AcknowledgedResultFuture,
+    SimulationExecutor,
+)
 from src.modules.simulation.execution.lifecycle import managed_executor
 from src.modules.simulation.operating_points import (
     generate_operating_points,
@@ -54,6 +64,8 @@ class MCADSimulation:
         *,
         executor_factory: Callable[[], SimulationExecutor] | None = None,
         cache_directory: Path | None = None,
+        timeouts: SimulationTimeouts = DEFAULT_SIMULATION_TIMEOUTS,
+        setup_metadata: SimulationMetadata | None = None,
     ) -> None:
 
         if type(num_workers) is not int or num_workers < 1:
@@ -89,12 +101,16 @@ class MCADSimulation:
         self.csv_path = csv_path
         self.num_workers = num_workers
         self._executor_factory = executor_factory
+        self.timeouts = timeouts
         self.temp_root: Path | None = temp_root
         self.cancellation: CancellationToken = (
             cancellation if cancellation is not None else CancellationToken()
         )
 
-        self.expected_metadata = build_simulation_metadata()
+        self.expected_metadata = metadata_for_operating_points(
+            build_simulation_metadata() if setup_metadata is None else setup_metadata,
+            self.operating_map,
+        )
 
         self.result_cache = ResultCache(
             csv_path=self.csv_path,
@@ -191,6 +207,18 @@ class MCADSimulation:
     ) -> None:
         self.cancellation.raise_if_requested()
 
+        reason = geometry_rejection_reason(geometry)
+        if reason is not None:
+            dropped_points = len(self.operating_map)
+            logger.info(
+                "Geometry rejected before Motor-CAD: %s dropped_points=%d reason=%s",
+                log_context,
+                dropped_points,
+                reason,
+            )
+            self._report_progress("dropped", dropped_points)
+            return
+
         reference_context: str = f"{log_context} task={uuid4().hex[:12]}"
 
         logger.debug(
@@ -213,7 +241,7 @@ class MCADSimulation:
             reference_parameters,
             log_context=reference_context,
         )
-        reference = self._wait_for_reference(reference_future)
+        reference = self._wait_for_reference(reference_future, reference_context)
 
         if reference is None:
             dropped_points: int = len(self.operating_map)
@@ -255,11 +283,19 @@ class MCADSimulation:
         )
 
         self._run_load_points(executor, operating_points)
+        self.cancellation.raise_if_requested()
+
+        if isinstance(reference_future, AcknowledgedResultFuture):
+            reference_future.acknowledge_consumed_result()
 
     def _wait_for_reference(
         self,
         future: Future[ReferenceRunResult | None],
+        log_context: str,
     ) -> ReferenceRunResult | None:
+        timeout = self.timeouts.reference_seconds
+        deadline = perf_counter() + timeout
+
         while True:
             self.cancellation.raise_if_requested()
 
@@ -271,8 +307,13 @@ class MCADSimulation:
 
             self.cancellation.raise_if_requested()
 
-            if completed:
+            if completed or future.done():
                 return future.result()
+
+            if perf_counter() >= deadline:
+                raise TimeoutError(
+                    f"Reference task exceeded {timeout:g} s: {log_context}"
+                )
 
     def _run_load_points(
         self,
@@ -410,8 +451,7 @@ class MCADSimulation:
 
             self.cancellation.raise_if_requested()
 
-            if not completed:
-                continue
+            collected = bool(completed)
 
             while completed:
                 self.cancellation.raise_if_requested()
@@ -428,7 +468,15 @@ class MCADSimulation:
 
                 del future, request
 
-            if not wait_for_all:
+            now = perf_counter()
+            timeout = self.timeouts.load_seconds
+            for request in pending.values():
+                if now - request.submitted_at >= timeout and not request.future.done():
+                    raise TimeoutError(
+                        f"Load task exceeded {timeout:g} s: {request.log_context}"
+                    )
+
+            if collected and not wait_for_all:
                 requests.extend(pending.values())
                 return
 

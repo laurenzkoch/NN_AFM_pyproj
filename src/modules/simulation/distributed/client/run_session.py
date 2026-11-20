@@ -215,7 +215,7 @@ class NetworkRunSession:
         if failure is not None:
             raise failure
 
-    def close(self) -> None:
+    def close(self, *, completed: bool = False) -> None:
         if self._closed:
             return
 
@@ -226,11 +226,16 @@ class NetworkRunSession:
         if thread is not None and thread.ident is not None:
             thread.join()
 
+        completed = completed and not self._is_cancelled()
+
         failures: list[str] = []
 
         for client in self._started:
             try:
-                client.cancel_run(self.run_id)
+                if completed:
+                    client.finish_run(self.run_id)
+                else:
+                    client.cancel_run(self.run_id)
 
             except Exception as error:
                 failures.append(f"{client.base_url}: {error}")

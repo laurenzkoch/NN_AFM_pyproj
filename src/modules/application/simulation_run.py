@@ -1,25 +1,32 @@
 import argparse
+import logging
 import os
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
+from time import monotonic, sleep
 from uuid import uuid4
 
 from src.config.config_logging import configure_application_logging
 from src.config.simulation_settings import SimulationSettings
 from src.modules.data_management.simulation_metadata import (
+    SimulationMetadata,
     build_simulation_metadata,
 )
+from src.modules.integrations.eduvpn import EDUVPNProcessor
 from src.modules.runtime.cancellation import PipelineCancelledError
-from src.modules.simulation.distributed.client.network_executor import (
-    NetworkSimulationExecutor,
-)
 from src.modules.simulation.distributed.client.run_session import (
     NetworkRunSession,
 )
-from src.modules.simulation.distributed.client.worker_client import WorkerClient
+from src.modules.simulation.distributed.client.worker_client import (
+    WorkerClient,
+    WorkerConnectionError,
+)
 from src.modules.simulation.distributed.client.worker_pool import WorkerPool
 from src.modules.simulation.execution.contracts import SimulationExecutor
 from src.modules.simulation.sim_pipeline import SimulationPipeline
+
+logger = logging.getLogger(__name__)
+WORKER_STARTUP_TIMEOUT_SECONDS: float = 60.0
 
 
 class SimulationArguments(argparse.Namespace):
@@ -70,21 +77,65 @@ def run_simulation(
 
     configure_application_logging()
 
+    token = os.environ.get("NN_AFM_WORKER_TOKEN", "") if urls else ""
+    if urls and len(token) < 32:
+        parser.error("Set NN_AFM_WORKER_TOKEN to the existing worker token.")
+
+    clients = [WorkerClient(url, token) for url in urls]
+    start_vpn = bool(clients) and settings.start_eduvpn
+
+    with EDUVPNProcessor() if start_vpn else nullcontext():
+        _run_configured_simulation(
+            settings, args, clients, wait_for_connection=start_vpn
+        )
+
+
+def _open_worker_probe(
+    clients: list[WorkerClient],
+    fingerprint: str,
+    *,
+    wait_for_connection: bool,
+) -> WorkerPool:
+    if not wait_for_connection:
+        return WorkerPool(clients, fingerprint)
+
+    logger.info("Waiting for worker endpoints after starting eduVPN")
+    deadline = monotonic() + WORKER_STARTUP_TIMEOUT_SECONDS
+
+    while True:
+        try:
+            return WorkerPool(clients, fingerprint)
+        except WorkerConnectionError as error:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise WorkerConnectionError(
+                    f"Worker startup timeout after eduVPN: {error}"
+                ) from error
+            sleep(min(1.0, remaining))
+
+
+def _run_configured_simulation(
+    settings: SimulationSettings,
+    args: SimulationArguments,
+    clients: list[WorkerClient],
+    *,
+    wait_for_connection: bool,
+) -> None:
+
     executor_factory: Callable[[], SimulationExecutor] | None = None
     workers = args.workers
-    clients: list[WorkerClient] = []
     run_id = uuid4().hex
+    setup_metadata: SimulationMetadata | None = None
 
-    if urls:
-        token = os.environ.get("NN_AFM_WORKER_TOKEN", "")
+    if clients:
+        setup_metadata = build_simulation_metadata()
+        fingerprint = setup_metadata["fingerprint"]
 
-        if len(token) < 32:
-            parser.error("Set NN_AFM_WORKER_TOKEN to the existing worker token.")
-
-        clients = [WorkerClient(url, token) for url in urls]
-        fingerprint = build_simulation_metadata()["fingerprint"]
-
-        probe = WorkerPool(clients, fingerprint)
+        probe = _open_worker_probe(
+            clients,
+            fingerprint,
+            wait_for_connection=wait_for_connection,
+        )
         try:
             workers = probe.capacity
         finally:
@@ -92,31 +143,6 @@ def run_simulation(
                 wait=True,
                 cancel_futures=True,
             )
-
-        print(
-            f"Worker endpoints: {', '.join(urls)}",
-            flush=True,
-        )
-        print(
-            f"Configured simulation slots: {workers}",
-            flush=True,
-        )
-        print(
-            f"Setup fingerprint: {fingerprint}",
-            flush=True,
-        )
-        print(
-            f"Simulation run ID: {run_id}",
-            flush=True,
-        )
-
-        def create_executor() -> SimulationExecutor:
-            return NetworkSimulationExecutor(
-                WorkerPool(clients, fingerprint),
-                run_id=run_id,
-            )
-
-        executor_factory = create_executor
 
     if args.check_workers:
         print("Worker configuration check completed; no simulation submitted.")
@@ -126,11 +152,13 @@ def run_simulation(
 
     pipeline = SimulationPipeline(
         design_combinations=settings.design_combinations,
-        start_eduvpn=settings.start_eduvpn,
+        start_eduvpn=False,
         gen_type=settings.generator_type,
         num_workers=workers,
         ui_factory=MyUserInterface,
         executor_factory=executor_factory,
+        timeouts=settings.timeouts,
+        setup_metadata=setup_metadata,
     )
 
     session: NetworkRunSession | None = None
@@ -155,3 +183,4 @@ def run_simulation(
 
         if session is not None:
             session.raise_if_failed()
+            session.close(completed=True)

@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from src.config.config_mcad_parameters import CSV_DECIMAL_PLACES, CSV_PARAMETERS
-from src.modules.data_management.csv_io import write_row_in_csv
+from src.modules.data_management.csv_io import iter_result_csv_rows, write_row_in_csv
 from src.modules.data_management.simulation_metadata import (
     SimulationMetadata,
     is_compatible_metadata,
@@ -70,39 +70,18 @@ class ResultCache:
 
             self.sources[path.as_posix()] = path
 
-    def _rows(
-        self,
-        path: Path,
-    ) -> Generator[Sequence[float]]:
-        self.cancellation.raise_if_requested()
-
-        with path.open(newline="", encoding="utf-8") as file:
-            reader = csv.reader(file, delimiter=";")
-
-            if next(reader, None) != CSV_PARAMETERS:
-                raise ValueError("CSV schema/order differs")
-
-            for row_number, cells in enumerate(reader):
-                if row_number % 256 == 0:
-                    self.cancellation.raise_if_requested()
-
-                if not cells:
-                    continue
-
-                if len(cells) != len(CSV_PARAMETERS):
-                    raise ValueError("Wrong result width")
-
-                values: Sequence[float] = [
-                    float(cell.replace(",", ".")) for cell in cells
-                ]
-
-                if not all(math.isfinite(value) for value in values):
-                    raise ValueError("CSV contains nonfinite values")
-
-                yield values
+    def _rows(self, path: Path) -> Generator[Sequence[float]]:
+        yield from iter_result_csv_rows(
+            path,
+            check_cancelled=self.cancellation.raise_if_requested,
+        )
 
     def prepare_output(self) -> None:
-        prepare_result_csv(self.csv_path, self.expected_metadata)
+        prepare_result_csv(
+            self.csv_path,
+            self.expected_metadata,
+            check_cancelled=self.cancellation.raise_if_requested,
+        )
         path = self.csv_path.resolve()
         self.sources[path.as_posix()] = path
 

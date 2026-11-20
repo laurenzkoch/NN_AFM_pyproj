@@ -32,6 +32,7 @@ def create_worker_server(
     on_tick: Callable[[], None] | None = None,
     runtime_status: Callable[[], dict[str, object]] | None = None,
     cancel_run: Callable[[str], dict[str, object]] | None = None,
+    finish_run: Callable[[str], dict[str, object]] | None = None,
     renew_run: Callable[[str], dict[str, object]] | None = None,
     register_task: (Callable[[SimulationTask], tuple[bool, str]] | None) = None,
 ) -> ThreadingHTTPServer:
@@ -83,36 +84,6 @@ def create_worker_server(
         def do_GET(self) -> None:
             path = urlsplit(self.path).path
 
-            if path.startswith("/runs/") and path.endswith("/heartbeat"):
-                if renew_run is None:
-                    self._reply(
-                        503,
-                        {"error": "Controller heartbeat is not configured"},
-                    )
-                    return
-
-                try:
-                    run_id = parse_run_id(path[len("/runs/") : -len("/heartbeat")])
-                    result = renew_run(run_id)
-
-                except (TaskConflictError, RunLeaseError) as error:
-                    self._reply(409, {"error": str(error)})
-
-                except ValueError as error:
-                    self._reply(400, {"error": str(error)})
-
-                except Exception:
-                    logger.exception("Controller heartbeat failed")
-                    self._reply(
-                        500,
-                        {"error": "Controller heartbeat failed"},
-                    )
-
-                else:
-                    self._reply(200, result)
-
-                return
-
             if path == "/health":
                 self._reply(
                     200,
@@ -145,11 +116,49 @@ def create_worker_server(
             else:
                 self._reply(200, task_status)
 
+        def _acknowledge_task(self, raw_run_id: str, raw_task_id: str) -> None:
+            try:
+                run_id = parse_run_id(raw_run_id)
+                task_id = unquote(raw_task_id)
+                if not task_id.strip():
+                    raise ValueError("The task ID must be a nonempty string.")
+
+                found = task_store.acknowledge_result(run_id, task_id)
+            except TaskConflictError as error:
+                self._reply(409, {"error": str(error)})
+                return
+            except ValueError as error:
+                self._reply(400, {"error": str(error)})
+                return
+            except Exception:
+                logger.exception("Result acknowledgement failed")
+                self._reply(500, {"error": "Result acknowledgement failed"})
+                return
+
+            if not found:
+                self._reply(404, {"error": "Unknown task for this run"})
+                return
+
+            self._reply(
+                200,
+                {"run_id": run_id, "task_id": task_id, "acknowledged": True},
+            )
+
         def do_POST(self) -> None:
             if not self._authorized():
                 return
 
             path = urlsplit(self.path).path
+
+            parts = path.split("/")
+            if (
+                len(parts) == 6
+                and parts[1] == "runs"
+                and parts[3] == "tasks"
+                and parts[5] == "ack"
+            ):
+                self._acknowledge_task(parts[2], parts[4])
+                return
 
             if path.startswith("/runs/") and path.endswith("/heartbeat"):
                 if renew_run is None:
@@ -179,6 +188,25 @@ def create_worker_server(
                 else:
                     self._reply(200, result)
 
+                return
+
+            if path.startswith("/runs/") and path.endswith("/finish"):
+                if finish_run is None:
+                    self._reply(503, {"error": "Run completion is not configured"})
+                    return
+
+                try:
+                    run_id = parse_run_id(path[len("/runs/") : -len("/finish")])
+                    result = finish_run(run_id)
+                except TaskConflictError as error:
+                    self._reply(409, {"error": str(error)})
+                except ValueError as error:
+                    self._reply(400, {"error": str(error)})
+                except Exception:
+                    logger.exception("Run completion failed")
+                    self._reply(500, {"error": "Worker process shutdown failed"})
+                else:
+                    self._reply(200, result)
                 return
 
             if path.startswith("/runs/") and path.endswith("/cancel"):

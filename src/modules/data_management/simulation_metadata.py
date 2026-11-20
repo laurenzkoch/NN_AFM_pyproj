@@ -1,7 +1,9 @@
 import csv
 import json
+import math
 import os
 import tempfile
+from collections.abc import Callable
 from copy import deepcopy
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -10,6 +12,7 @@ from typing import Literal, NotRequired, TypedDict, cast
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from src.config.config_mcad_parameters import (
     CSV_DECIMAL_PLACES,
@@ -22,7 +25,10 @@ from src.config.config_paths import (
     PATH_MCAD_BASEFILE,
     PATH_MCAD_EXE,
 )
-from src.modules.data_management.csv_io import import_data_from_csv
+from src.modules.data_management.csv_io import (
+    import_data_from_csv,
+    iter_result_csv_rows,
+)
 from src.modules.data_management.hashing import canonical_hash, file_sha256
 from src.modules.data_management.map_grid import (
     MapGrid,
@@ -32,7 +38,8 @@ from src.modules.data_management.map_grid import (
 
 class SimulationPayload(TypedDict):
     metadata_version: int
-    map_grid: MapGridPayload
+    map_grid: MapGridPayload | None
+    planned_operating_points: NotRequired[list[list[float]]]
     base_model_sha256: str
     mcad_executable_sha256: str
     integration_version: str
@@ -95,6 +102,21 @@ def metadata_path(csv_path: str | Path) -> Path:
     return path.with_suffix(path.suffix + ".meta.json")
 
 
+def _hash_external_dependencies() -> dict[str, str]:
+    hashes: dict[str, str] = {}
+
+    for name, path in MCAD_DEPENDENCY_FILES:
+        if not name or name != name.strip():
+            raise ValueError("Motor-CAD dependency names must be nonempty and trimmed.")
+
+        if name in hashes:
+            raise ValueError(f"Duplicate Motor-CAD dependency name: {name}")
+
+        hashes[name] = file_sha256(path)
+
+    return hashes
+
+
 def build_simulation_metadata() -> SimulationMetadata:
     payload: SimulationPayload = {
         "metadata_version": 4,
@@ -103,10 +125,7 @@ def build_simulation_metadata() -> SimulationMetadata:
         "mcad_executable_sha256": file_sha256(PATH_MCAD_EXE),
         "integration_version": version("ansys-motorcad-core"),
         "external_dependency_revision": MCAD_DEPENDENCY_REVISION,
-        "external_dependency_hashes": {
-            str(Path(path).resolve()): file_sha256(path)
-            for path in MCAD_DEPENDENCY_FILES
-        },
+        "external_dependency_hashes": _hash_external_dependencies(),
         "csv_columns": list(CSV_PARAMETERS),
         "float_decimal_places": CSV_DECIMAL_PLACES,
         "speed_normalization": "shaft_speed_rpm / base_speed_rpm",
@@ -121,6 +140,48 @@ def build_simulation_metadata() -> SimulationMetadata:
         "fingerprint": canonical_hash(payload),
         "payload": payload,
     }
+
+
+def metadata_for_operating_points(
+    setup: SimulationMetadata,
+    points: NDArray[np.float64],
+) -> SimulationMetadata:
+    """Keep worker setup metadata and describe the CSV's planned coordinates."""
+    grid = MapGrid.from_operating_points(points)
+    payload = _copy_simulation_payload(setup["payload"])
+
+    if grid is None:
+        payload["map_grid"] = None
+        payload["planned_operating_points"] = points.tolist()
+    elif grid != MapGrid.from_payload(payload["map_grid"]):
+        payload["map_grid"] = grid.to_payload()
+
+    return {"fingerprint": canonical_hash(payload), "payload": payload}
+
+
+def _validate_operating_layout(payload: SimulationPayload) -> None:
+    if "planned_operating_points" not in payload:
+        MapGrid.from_payload(payload.get("map_grid"))
+        return
+
+    points: object = payload["planned_operating_points"]
+    if "map_grid" not in payload or payload["map_grid"] is not None:
+        raise ValueError("Explicit operating points require a null map_grid.")
+
+    if not isinstance(points, list) or not points:
+        raise ValueError("Explicit operating points must be a nonempty list.")
+
+    for point in points:
+        if (
+            not isinstance(point, list)
+            or len(point) != 3
+            or any(
+                type(value) not in (int, float) or not math.isfinite(value)
+                for value in point
+            )
+            or point[0] < 0
+        ):
+            raise ValueError("Invalid explicit operating-point coordinates.")
 
 
 def validate_result_csv(csv_path: Path) -> pd.DataFrame:
@@ -164,7 +225,7 @@ def read_metadata(csv_path: Path) -> SimulationMetadata:
         raise ValueError("The metadata fingerprint is incorrect.")
 
     if document["payload"].get("metadata_version") == 4:
-        MapGrid.from_payload(document["payload"].get("map_grid"))
+        _validate_operating_layout(document["payload"])
 
     if "adoption" in raw:
         adoption = raw["adoption"]
@@ -227,6 +288,8 @@ def write_metadata(
 def prepare_result_csv(
     csv_path: Path,
     expected: SimulationMetadata,
+    *,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> None:
     csv_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -242,7 +305,8 @@ def prepare_result_csv(
                 "Use a new destination file."
             )
 
-        validate_result_csv(csv_path)
+        for _ in iter_result_csv_rows(csv_path, check_cancelled=check_cancelled):
+            pass
         return
 
     if metadata_path(csv_path).exists():

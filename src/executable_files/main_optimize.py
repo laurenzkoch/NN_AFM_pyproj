@@ -1,5 +1,3 @@
-from pathlib import Path
-
 from src.config.optimization_settings import (
     OptimizationSettings,
 )
@@ -26,18 +24,18 @@ SETTINGS: OptimizationSettings = OptimizationSettings(
     latent_step=1,
     seed=42,
     worker_timeout_seconds=None,
-    autoencoders=Path(
-        r"D:\Python_Projects\NN_AFM_pyproj\data\trained_nn"
-        r"\AutoencoderCollections\20261118_134911_73e96073"
-        r"\AutoencoderCollection.pt"
-    ),
+    autoencoders=None,  # Path(
+    # r"D:\Python_Projects\NN_AFM_pyproj\data\trained_nn"
+    # r"\AutoencoderCollections\20261118_134911_73e96073"
+    # r"\AutoencoderCollection.pt"
+    # ),
     resume_studies=(),
     training=TrainingSettings(
         learning_rate=1e-3,
         weight_decay=0,
         num_epochs=2000,
         patience=50,
-        loss_function="relative_squared",  # mse
+        # loss_function="relative_squared",  # mse
     ),
 )
 

@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable
-from concurrent.futures import Executor, Future
+from concurrent.futures import Executor, Future, ProcessPoolExecutor
 from threading import RLock
 
 from src.modules.simulation.distributed.contracts import (
@@ -33,6 +33,7 @@ class WorkerRuntime:
         max_workers: int,
         stop_processes: Callable[[], None] | None = None,
         lease: RunLease | None = None,
+        executor_factory: Callable[[], ProcessPoolExecutor] | None = None,
     ) -> None:
         if type(max_workers) is not int or max_workers < 1:
             raise ValueError("max_workers must be a positive integer.")
@@ -42,6 +43,7 @@ class WorkerRuntime:
         self.setup_fingerprint = setup_fingerprint
         self.max_workers = max_workers
         self._stop_processes = stop_processes
+        self._executor_factory = executor_factory
         self._control_lock = RLock()
         self._processes_stopped = False
         self._lease = lease
@@ -103,11 +105,17 @@ class WorkerRuntime:
         if not self._accept_jobs or self.last_error is not None:
             return
 
-        if self._lease is not None and self._lease.run_id is None:
+        lease = self._lease
+        run_id = None if lease is None else lease.run_id
+
+        if lease is not None and run_id is None:
             return
 
         while len(self._running) < self.max_workers:
-            task = self.task_store.claim_next(self.setup_fingerprint)
+            task = self.task_store.claim_next(
+                self.setup_fingerprint,
+                run_id=run_id,
+            )
 
             if task is None:
                 break
@@ -115,7 +123,7 @@ class WorkerRuntime:
             task_id = task["task_id"]
 
             try:
-                if self._lease is not None and task.get("run_id") != self._lease.run_id:
+                if run_id is not None and task.get("run_id") != run_id:
                     raise ValueError("Queued task has no matching controller lease.")
 
                 future = self.executor.submit(
@@ -227,14 +235,71 @@ class WorkerRuntime:
 
             return self.task_store.register(task)
 
+    def _replace_executor(self) -> None:
+        if self._executor_factory is None:
+            return
+
+        executor = self._executor_factory()
+        self.executor = executor
+        self._stop_processes = executor.kill_workers
+        self._processes_stopped = False
+        self._accept_jobs = True
+        self.last_error = None
+
+    def finish_run(self, run_id: str) -> dict[str, object]:
+        run_id = parse_run_id(run_id)
+        response: dict[str, object] = {"run_id": run_id, "status": "finished"}
+
+        with self._control_lock:
+            if self.task_store.is_run_finished(run_id):
+                return response
+
+            lease = self._lease
+            if lease is None or lease.run_id != run_id:
+                raise TaskConflictError("Cannot finish a run without its active lease.")
+
+            self._collect_finished()
+            if self.last_error is not None:
+                raise TaskConflictError("The worker has a failed simulation task.")
+
+            self.task_store.ensure_run_drained(run_id)
+            self._accept_jobs = False
+
+            try:
+                self.executor.shutdown(wait=True)
+                self._processes_stopped = True
+                self._replace_executor()
+                self.task_store.mark_run_finished(run_id)
+            except Exception as error:
+                self._accept_jobs = False
+                self.last_error = f"Worker pool cleanup failed: {error}"
+                logger.exception("Worker pool cleanup failed: run_id=%s", run_id)
+                raise
+
+            lease.release(run_id)
+            self._lease_expiry_handled = False
+            logger.info("Simulation run finished: run_id=%s", run_id)
+            return response
+
     def cancel_run(self, run_id: str) -> dict[str, object]:
         run_id = parse_run_id(run_id)
 
         with self._control_lock:
-            if self._lease is not None and self._lease.run_id not in (None, run_id):
-                raise TaskConflictError("Cannot cancel another controller's run.")
+            lease = self._lease
+            if lease is not None:
+                if lease.run_id is None:
+                    count = self.task_store.cancel_run(run_id)
+                    return {
+                        "run_id": run_id,
+                        "status": "cancelled",
+                        "cancelled_tasks": count,
+                        "restart_required": self._processes_stopped,
+                    }
+                if lease.run_id != run_id:
+                    raise TaskConflictError("Cannot cancel another controller's run.")
 
-            if self._stop_processes is None:
+            stop_processes = self._stop_processes
+            if stop_processes is None:
                 raise RuntimeError("Process termination is not configured.")
 
             self._collect_finished()
@@ -243,20 +308,23 @@ class WorkerRuntime:
 
             try:
                 if not self._processes_stopped:
-                    self._stop_processes()
+                    stop_processes()
                     self._processes_stopped = True
 
+                self._replace_executor()
+
             except Exception as error:
-                self.last_error = f"Process termination failed: {error}"
+                self.last_error = f"Worker pool cleanup failed: {error}"
                 logger.exception(
-                    "Worker process termination failed: run_id=%s",
+                    "Worker pool cleanup failed: run_id=%s",
                     run_id,
                 )
                 raise
 
             self._running.clear()
-            if self._lease is not None:
-                self._lease.release(run_id)
+            if lease is not None:
+                lease.release(run_id)
+            self._lease_expiry_handled = False
 
             logger.info(
                 "Simulation run cancelled: run_id=%s tasks=%d",
@@ -268,9 +336,27 @@ class WorkerRuntime:
                 "run_id": run_id,
                 "status": "cancelled",
                 "cancelled_tasks": count,
-                "restart_required": True,
+                "restart_required": self._processes_stopped,
             }
 
     def stop(self) -> None:
         with self._control_lock:
             self._accept_jobs = False
+            lease = self._lease
+            run_id = None if lease is None else lease.run_id
+
+            try:
+                self._collect_finished()
+                if run_id is not None:
+                    self.task_store.cancel_run(run_id)
+            finally:
+                if not self._processes_stopped:
+                    if self._stop_processes is None:
+                        self.executor.shutdown(wait=True, cancel_futures=True)
+                    else:
+                        self._stop_processes()
+                    self._processes_stopped = True
+
+                self._running.clear()
+                if lease is not None and run_id is not None:
+                    lease.release(run_id)

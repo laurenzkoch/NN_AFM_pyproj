@@ -11,7 +11,7 @@ from src.modules.runtime.processes.cpu_threads import (
 NATIVE_THREADS_PER_PROCESS: int = 1
 
 RAW_MODEL_PATH: Path | None = Path(
-    "Reference_model/20261117_004123_008fa08a/RawModel.json"
+    "Reference_model_pointwise/20261118_194538_1673f421/RawModel.json"
 )
 
 TRAINING_CSVS: tuple[str, ...] = (
@@ -26,10 +26,10 @@ SETTINGS: RawTrainingSettings = RawTrainingSettings(
     create_reports=True,
     training=TrainingSettings(
         learning_rate=1e-3,
-        weight_decay=0.0,
+        weight_decay=0,
         num_epochs=2000,
         patience=50,
-        loss_function="relative_squared",  # mse
+        # loss_function="relative_squared",  # mse
     ),
 )
 

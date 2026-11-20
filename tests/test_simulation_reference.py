@@ -13,6 +13,7 @@ from src.config.config_mcad_parameters import (
     CSV_PARAMETERS,
     MCAD_RESULT_PARAMETERS,
 )
+from src.config.simulation_settings import SimulationTimeouts
 from src.modules.data_management.csv_io import import_data_from_csv
 from src.modules.data_management.simulation_metadata import SimulationMetadata
 from src.modules.domain.reference_run import ReferenceRunResult
@@ -29,6 +30,7 @@ class PoolSettings(TypedDict):
     failed_reference: bool
     error_stage: str | None
     rejected_bore: float | None
+    timeout_stage: str | None
 
 
 type EventQueues = tuple[
@@ -100,6 +102,7 @@ def pool_double(
     settings: PoolSettings = {
         "failed_reference": False,
         "error_stage": None,
+        "timeout_stage": None,
         "rejected_bore": None,
     }
 
@@ -140,6 +143,9 @@ def pool_double(
             submissions.append((pool_id, stage, dict(parameters)))
 
             future: Future[object] = Future()
+
+            if settings["timeout_stage"] == stage:
+                return future
 
             # Unexpected worker errors must still abort the simulation.
             if settings["error_stage"] == stage:
@@ -287,6 +293,27 @@ def test_failed_reference_skips_its_operating_map(
 
     assert event.outcome == "dropped"
     assert event.increment == 2
+
+
+@pytest.mark.parametrize("stage", ["reference", "load"])
+def test_local_task_timeout_kills_pool(
+    stage: str, simulation_factory: SimulationFactory, pool_double: PoolDouble
+) -> None:
+    lifecycle, submissions, settings = pool_double
+    settings["timeout_stage"] = stage
+    simulation = simulation_factory()
+    simulation.timeouts = SimulationTimeouts(
+        reference_seconds=0.01,
+        load_seconds=0.01,
+    )
+    simulation.prepare_output()
+
+    with pytest.raises(TimeoutError, match=rf"{stage.capitalize()} task exceeded"):
+        simulation.run()
+
+    assert [event for event, _ in lifecycle] == ["opened", "killed"]
+    assert submissions[-1][1] == stage
+    assert import_data_from_csv(simulation.csv_path).empty
 
 
 @pytest.mark.parametrize("stage", ["reference", "load"])

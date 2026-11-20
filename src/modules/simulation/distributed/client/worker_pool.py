@@ -2,6 +2,7 @@
 
 import logging
 import math
+from collections.abc import Callable
 from concurrent.futures import (
     CancelledError,
     Future,
@@ -76,6 +77,8 @@ class WorkerPool:
     def submit(
         self,
         payload: SimulationTask,
+        *,
+        on_completed: Callable[[WorkerClient, str], None] | None = None,
     ) -> Future[dict[str, object]]:
         task = parse_simulation_task(payload)
 
@@ -94,7 +97,7 @@ class WorkerPool:
 
                 return existing[1]
 
-            future = self._threads.submit(self._execute, task)
+            future = self._threads.submit(self._execute, task, on_completed)
             self._tasks[task["task_id"]] = (task, future)
 
             return future
@@ -102,6 +105,7 @@ class WorkerPool:
     def _execute(
         self,
         task: SimulationTask,
+        on_completed: Callable[[WorkerClient, str], None] | None = None,
     ) -> dict[str, object]:
         client = self._slots.get()
         sent = False
@@ -178,6 +182,8 @@ class WorkerPool:
                         client.base_url,
                         status,
                     )
+                    if status == "completed" and on_completed is not None:
+                        on_completed(client, task["task_id"])
                     return result
 
                 if status == "cancelled":
