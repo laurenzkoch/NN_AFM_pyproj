@@ -2,7 +2,7 @@
 
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.models.architecture import (
     RawModelArchitecture,
@@ -27,7 +27,7 @@ class RawTrainingPipeline(MyPipeline):
         self,
         *,
         architecture: RawModelArchitecture,
-        data: TrainValidationTestDataTensors,
+        data: TrainTestDataTensors,
         trainer: NNTrainer,
         seed: int,
         fixed_autoencoders: AutoencoderCollection | None = None,
@@ -58,7 +58,7 @@ class RawTrainingPipeline(MyPipeline):
             ui_factory=ui_factory,
         )
 
-        self.data: TrainValidationTestDataTensors = prepared
+        self.data: TrainTestDataTensors = prepared
 
         self.max_progress_steps = len(OUTPUT_NEURON_LIST)
         self.completed_channels: int = 0

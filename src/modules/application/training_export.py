@@ -7,7 +7,7 @@ from src.config.training_settings import TrainingSettings
 from src.modules.data_management.json_types import JSONValue
 from src.modules.neuronal_networks.data.sources import DatasetSources
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.evaluation.export import (
     save_evaluation,
@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 def save_training_result(
     *,
     model: SurrogateModel | AutoencoderCollection,
-    data: TrainValidationTestDataTensors,
+    data: TrainTestDataTensors,
     sources: DatasetSources,
     training: TrainingSettings,
     seed: int,
@@ -53,7 +53,6 @@ def save_training_result(
             "weight_decay": training.weight_decay,
             "num_epochs": training.num_epochs,
             "patience": training.patience,
-            "loss_function": training.loss_function,
         },
     }
 

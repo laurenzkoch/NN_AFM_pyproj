@@ -13,12 +13,12 @@ SETTINGS: OptimizationSettings = OptimizationSettings(
         # "Results_EMagnetic_simulation_1_100_5_GenType-v2_06.11.2026_19-30-03_CET_3aede4ab.csv",
     ),
     network_type="MLP",
-    point_batch_size=1024,
-    trials_per_worker=30,
+    point_batch_size=None,#1024,
+    trials_per_worker=100,
     workers=4,
     max_layers=3,
-    max_neurons=64,
-    unit_step=2,
+    max_neurons=300,
+    unit_step=5,
     min_latent_dim=1,
     max_latent_dim=50,
     latent_step=1,
@@ -26,7 +26,7 @@ SETTINGS: OptimizationSettings = OptimizationSettings(
     worker_timeout_seconds=None,
     autoencoders=None,  # Path(
     # r"D:\Python_Projects\NN_AFM_pyproj\data\trained_nn"
-    # r"\AutoencoderCollections\20261118_134911_73e96073"
+    # r"\AutoencoderCollections\20261121_123145_96c0be6c"
     # r"\AutoencoderCollection.pt"
     # ),
     resume_studies=(),
@@ -35,13 +35,16 @@ SETTINGS: OptimizationSettings = OptimizationSettings(
         weight_decay=0,
         num_epochs=2000,
         patience=50,
-        # loss_function="relative_squared",  # mse
     ),
 )
 
 
 def main() -> None:
     configure_numeric_threads(NATIVE_THREADS_PER_PROCESS)
+
+    import torch
+
+    torch.set_num_threads(NATIVE_THREADS_PER_PROCESS)
 
     from src.modules.application.optimization_run import run_optimization
 

@@ -7,7 +7,7 @@ import torch
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.data_management.hashing import file_sha256
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
-from src.modules.neuronal_networks.data.tensors import TrainValidationTestDataTensors
+from src.modules.neuronal_networks.data.tensors import TrainTestDataTensors
 from src.modules.neuronal_networks.evaluation.export import (
     EvaluationBundle,
     save_evaluation,
@@ -42,7 +42,7 @@ from src.modules.neuronal_networks.training.trainer import NNTrainer
 
 @pytest.mark.training
 def test_collection_training_and_reconstruction(
-    tensor_data: TrainValidationTestDataTensors,
+    tensor_data: TrainTestDataTensors,
 ) -> None:
     torch.manual_seed(42)
 
@@ -90,7 +90,7 @@ def test_collection_training_and_reconstruction(
         assert duration is not None
         assert duration >= 0.0
 
-    reference: torch.Tensor = tensor_data.validation.map_tensor
+    reference: torch.Tensor = tensor_data.test.map_tensor
     original_reference: torch.Tensor = reference.clone()
     reconstructed: torch.Tensor = collection.reconstruct(reference)
 
@@ -102,7 +102,7 @@ def test_collection_training_and_reconstruction(
 
 def test_collection_checkpoint_roundtrip(
     tmp_path: Path,
-    tensor_data: TrainValidationTestDataTensors,
+    tensor_data: TrainTestDataTensors,
 ) -> None:
     torch.manual_seed(42)
 
@@ -182,7 +182,7 @@ def test_collection_checkpoint_roundtrip(
                 atol=0,
             )
 
-    reference: torch.Tensor = tensor_data.validation.map_tensor
+    reference: torch.Tensor = tensor_data.test.map_tensor
     torch.testing.assert_close(
         restored.reconstruct(reference),
         collection.reconstruct(reference),
@@ -224,7 +224,8 @@ def test_collection_checkpoint_roundtrip(
 @pytest.mark.training
 def test_combined_training_preserves_frozen_autoencoders(
     tmp_path: Path,
-    tensor_data: TrainValidationTestDataTensors,
+    tensor_data: TrainTestDataTensors,
+    combined_tensor_data: TrainTestDataTensors,
 ) -> None:
     torch.manual_seed(42)
 
@@ -248,6 +249,11 @@ def test_combined_training_preserves_frozen_autoencoders(
     collection: AutoencoderCollection = cnn_trainer.fit(
         autoencoders=networks,
         data=tensor_data,
+    )
+
+    assert (
+        combined_tensor_data.split_machine_ids["test"]
+        == collection.split_machine_ids["test"]
     )
 
     original_states: list[dict[str, torch.Tensor]] = [
@@ -275,7 +281,7 @@ def test_combined_training_preserves_frozen_autoencoders(
     )
     trained: SurrogateModel = trainer.fit(
         model=model,
-        data=tensor_data,
+        data=combined_tensor_data,
         autoencoders=collection,
     )
 
@@ -306,16 +312,16 @@ def test_combined_training_preserves_frozen_autoencoders(
             )
 
     prediction: torch.Tensor = trained.get_prediction(
-        tensor_data.validation.geometry_tensor
+        combined_tensor_data.test.geometry_tensor
     )
-    assert prediction.shape == tensor_data.validation.map_tensor.shape
+    assert prediction.shape == combined_tensor_data.test.map_tensor.shape
     assert torch.isfinite(prediction).all().item()
 
     model_path: Path = tmp_path / "SurrogateModel.pt"
     save_bundle(
         path=model_path,
         model=trained,
-        data=tensor_data,
+        data=combined_tensor_data,
         metrics={},
         seed=42,
         autoencoders=collection,
@@ -323,7 +329,7 @@ def test_combined_training_preserves_frozen_autoencoders(
     restored, checkpoint = load_bundle(model_path)
 
     torch.testing.assert_close(
-        restored.get_prediction(tensor_data.validation.geometry_tensor),
+        restored.get_prediction(combined_tensor_data.test.geometry_tensor),
         prediction,
     )
 

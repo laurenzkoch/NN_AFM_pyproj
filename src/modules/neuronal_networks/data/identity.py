@@ -20,16 +20,7 @@ def geometry_ids(geometry: Tensor) -> tuple[str, ...]:
     )
 
 
-def require_disjoint_split_ids(
-    ids: Mapping[str, Collection[str]],
-) -> None:
-    names = ("train", "validation", "test")
-
-    for index, name in enumerate(names):
-        for other in names[index + 1 :]:
-            overlap = set(ids[name]).intersection(ids[other])
-
-            if overlap:
-                raise ValueError(
-                    f"Overlapping machines: {name}/{other}, {len(overlap)}"
-                )
+def require_disjoint_split_ids(ids: Mapping[str, Collection[str]]) -> None:
+    overlap = set(ids["train"]).intersection(ids["test"])
+    if overlap:
+        raise ValueError(f"Overlapping machines: train/test, {len(overlap)}")

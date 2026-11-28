@@ -56,20 +56,19 @@ python -m pytest -q -W error
 Die Tabelle gruppiert die wichtigsten Prüfungen. Die vollständige Liste
 der Testfälle liefert `pytest --collect-only`.
 
-| Bereich | Testdateien unter `tests/` | Prüfinhalte |
-|---|---|---|
-| CSV und Metadaten | `test_metadata.py`, `test_metadata_migration.py`, `test_optimization_sources.py` | Metadaten und Fingerprints, Migration, Auswahl und Zusammenführung von Trainingsdateien, Kompatibilität der Datenquellen |
-| Geometrie und Kennfeld | `test_lambda_geometry.py`, `test_machine_generator.py`, `test_axis_alignment.py`, `test_reference_csv.py`, `test_reference_run.py` | Geometrieumrechnung, Rasterzuordnung, Drehzahlreferenz und Kennfeldaufbereitung |
-| Daten und Metriken | `test_data_and_metrics.py` | Trennung der Maschinen, Zielskalierung anhand der Trainingsdaten sowie MSE und R² |
-| Referenzmodell (Kennfeld) | `test_models.py` | Kanalmodelle, Training, Checkpoint laden und speichern, Vorhersage und Auswertung |
-| Referenzmodell (punktweise) | `test_pointwise_reference.py` | Zuordnung von Betriebspunkten zu Zielwerten, gewichteter Validierungs-Loss, getrennte Studies und erneutes Laden von Checkpoint und Raw-Modell |
-| Autoencodercollection und Kombimodell | `test_autoencoder_collection.py`, `test_raw_models.py` | CNN-Rekonstruktion, eingefrorene CNN-Gewichte beim MLP-Training sowie Herkunft und Speicherung der verwendeten Autoencoder |
-| Training aus Raw-Modellen | `test_standalone_training.py` | CSV-Auswahl, Training aus gespeicherter Architektur, Fortschritt und Export mit ersetzter Benutzeroberfläche |
-| Loss-Funktionen | `test_training_losses.py`, `test_optuna_worker.py` | Relativer Fehler anhand physikalischer Zielwerte, Mindestnenner `1e-6`, Gradient bei Referenzwert null und kurze Optuna-Trials mit beiden Loss-Funktionen |
-| Optimierung und Wiederaufnahme | `test_optuna_worker.py`, `test_trial_budget.py`, `test_study_resume.py` | Worker und Journals, verbleibendes Trial-Budget und Vergleich gespeicherter Experimentkonfigurationen |
-| Simulation und Ergebniscache | `test_simulation_control.py`, `test_simulation_reference.py`, `test_result_cache.py`, `test_mcad_error_handling.py`, `test_mcad_recycling.py` | Referenz- und Lastaufträge, Ergebniswiederverwendung, Fehlerbehandlung und Recycling nach 500 Lastpunkten pro Instanz |
-| Verteilte Ausführung | `test_network_capacity.py`, `test_simulation_run_id.py`, `test_run_session.py`, `test_run_lease.py`, `test_run_cancellation.py`, `test_worker_watchdog.py`, `test_controller_cancellation.py` | Kapazität, Zuordnung von Tasks zu Läufen, Heartbeat, Watchdog und Abbruch |
-| Prozessschutz, Fortschritt und Logging | `test_worker_job.py`, `test_cancellation.py`, `test_pipeline_ui.py`, `test_progress_timing.py`, `test_logging.py` | Prozessbereinigung, Abbruchsignale, Schnittstelle zur GUI, Restzeitschätzung und Worker-Logs |
+| Bereich                                | Testdateien unter `tests/`                                                                                                                                                                    | Prüfinhalte                                                                                                                                               |
+|----------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| CSV und Metadaten                      | `test_metadata.py`, `test_metadata_migration.py`, `test_optimization_sources.py`                                                                                                              | Metadaten und Fingerprints, Migration, Auswahl und Zusammenführung von Trainingsdateien, Kompatibilität der Datenquellen                                  |
+| Geometrie und Kennfeld                 | `test_lambda_geometry.py`, `test_machine_generator.py`, `test_axis_alignment.py`, `test_reference_csv.py`, `test_reference_run.py`                                                            | Geometrieumrechnung, Rasterzuordnung, Drehzahlreferenz und Kennfeldaufbereitung                                                                           |
+| Daten und Metriken                     | `test_data_and_metrics.py`                                                                                                                                                                    | Trennung der Maschinen, Zielskalierung anhand der Trainingsdaten sowie MSE und R²                                                                         |
+| Referenzmodell (Kennfeld)              | `test_models.py`                                                                                                                                                                              | Kanalmodelle, Training, Checkpoint laden und speichern, Vorhersage und Auswertung                                                                         |
+| Referenzmodell (punktweise)            | `test_pointwise_reference.py`                                                                                                                                                                 | Zuordnung von Betriebspunkten zu Zielwerten, gewichteter Validierungs-Loss, getrennte Studies und erneutes Laden von Checkpoint und Raw-Modell            |
+| Autoencodercollection und Kombimodell  | `test_autoencoder_collection.py`, `test_raw_models.py`                                                                                                                                        | CNN-Rekonstruktion, eingefrorene CNN-Gewichte beim MLP-Training sowie Herkunft und Speicherung der verwendeten Autoencoder                                |
+| Training aus Raw-Modellen              | `test_standalone_training.py`                                                                                                                                                                 | CSV-Auswahl, Training aus gespeicherter Architektur, Fortschritt und Export mit ersetzter Benutzeroberfläche                                              |
+| Optimierung und Wiederaufnahme         | `test_optuna_worker.py`, `test_trial_budget.py`, `test_study_resume.py`                                                                                                                       | Worker und Journals, verbleibendes Trial-Budget und Vergleich gespeicherter Experimentkonfigurationen                                                     |
+| Simulation und Ergebniscache           | `test_simulation_control.py`, `test_simulation_reference.py`, `test_result_cache.py`, `test_mcad_error_handling.py`, `test_mcad_recycling.py`                                                 | Referenz- und Lastaufträge, Ergebniswiederverwendung, Fehlerbehandlung und Recycling nach 500 Lastpunkten pro Instanz                                     |
+| Verteilte Ausführung                   | `test_network_capacity.py`, `test_simulation_run_id.py`, `test_run_session.py`, `test_run_lease.py`, `test_run_cancellation.py`, `test_worker_watchdog.py`, `test_controller_cancellation.py` | Kapazität, Zuordnung von Tasks zu Läufen, Heartbeat, Watchdog und Abbruch                                                                                 |
+| Prozessschutz, Fortschritt und Logging | `test_worker_job.py`, `test_cancellation.py`, `test_pipeline_ui.py`, `test_progress_timing.py`, `test_logging.py`                                                                             | Prozessbereinigung, Abbruchsignale, Schnittstelle zur GUI, Restzeitschätzung und Worker-Logs                                                              |
 
 ### Auswertungsexport
 
@@ -100,10 +99,10 @@ python -m pytest -q -W error tests/test_optuna_worker.py tests/test_trial_budget
 python -m pytest -x -vv
 ```
 
-| Marker | Bedeutung |
-|---|---|
-| `training` | Kleine CPU-Trainings mit synthetischen Daten, einschließlich kurzer Optuna-Trials |
-| `subprocess` | Markierte Tests mit einem echten Python-Unterprozess |
+| Marker       | Bedeutung                                                                         |
+|--------------|-----------------------------------------------------------------------------------|
+| `training`   | Kleine CPU-Trainings mit synthetischen Daten, einschließlich kurzer Optuna-Trials |
+| `subprocess` | Markierte Tests mit einem echten Python-Unterprozess                              |
 
 ```powershell
 python -m pytest -m training -q
@@ -187,10 +186,7 @@ folgende Prüfläufe sinnvoll:
 5. Ein punktweises `RawModel.json` mit `main_train.py` laden und neu
    trainieren. Der Export soll unter
    `data/trained_nn/Reference_model_pointwise/` liegen.
-6. Zum Vergleich von MSE und relativem Loss dieselbe Raw-Architektur,
-   dieselben Daten und denselben Seed verwenden. Die resultierenden
-   Modelle auf denselben Testmaschinen anhand von R² und MAE in
-   physikalischen Einheiten je Kanal vergleichen.
+6. Im Report Training in Blau und Test in Orange, MAE und MARE sowie den Mindestnenner 1e-4 prüfen. Beide PDFs müssen im Modellordner unter result_plots liegen.
 
 ## 8. Prüfnachweis führen
 
@@ -198,12 +194,12 @@ folgende Prüfläufe sinnvoll:
 
 Der Lauf wurde unter Windows in der Umgebung `Env_NN_AFM` ausgeführt.
 
-| Aufruf | Ergebnis |
-|---|---|
-| `python -m ruff format .` | 6 Dateien neu formatiert, 192 Dateien unverändert |
-| `python -m ruff check . --fix` | Alle Checks bestanden |
-| `python -m ruff format --check .` | 198 Dateien bereits formatiert |
-| `python -m pytest -q -W error` | **264 Tests bestanden in 13,37 s** |
+| Aufruf                            | Ergebnis                                          |
+|-----------------------------------|---------------------------------------------------|
+| `python -m ruff format .`         | 6 Dateien neu formatiert, 192 Dateien unverändert |
+| `python -m ruff check . --fix`    | Alle Checks bestanden                             |
+| `python -m ruff format --check .` | 198 Dateien bereits formatiert                    |
+| `python -m pytest -q -W error`    | **264 Tests bestanden in 13,37 s**                |
 
 Für weitere Prüfläufe Datum, Commit oder Quellstand, Betriebssystem,
 Python-Umgebung, exakte Befehle und Ergebnisse festhalten. Bei manuellen

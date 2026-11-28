@@ -2,9 +2,6 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
-
-type LossFunction = Literal["mse", "relative_squared"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -13,7 +10,6 @@ class TrainingSettings:
     weight_decay: float = 0.0
     num_epochs: int = 2000
     patience: int = 50
-    loss_function: LossFunction = "mse"
 
 
 @dataclass(frozen=True, slots=True)

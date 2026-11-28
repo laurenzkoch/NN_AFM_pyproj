@@ -1,7 +1,9 @@
 """Select training and independent test CSV sources from one directory."""
 
+from __future__ import annotations
+
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,6 +22,12 @@ logger = logging.getLogger(__name__)
 class DatasetSources:
     training: tuple[str, ...]
     test: tuple[str, ...]
+
+    def retain_loaded(self, source_names: Collection[str]) -> DatasetSources:
+        return DatasetSources(
+            training=tuple(name for name in self.training if name in source_names),
+            test=tuple(name for name in self.test if name in source_names),
+        )
 
 
 def normalize_filenames(
@@ -129,10 +137,16 @@ def select_dataset_sources(
         (*training, *test),
     )
 
+    if not test:
+        raise ValueError(
+            f"No test CSV found in {directory}. Keep at least one CSV "
+            "outside the training selection."
+        )
+
     grid = MapGrid.from_payload(reference["payload"].get("map_grid"))
 
     logger.info(
-        "Dataset sources selected: training=%s test=%s map_grid=%r",
+        "Dataset source candidates: training=%s test=%s map_grid=%r",
         training,
         test,
         grid.to_payload(),

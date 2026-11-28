@@ -11,10 +11,10 @@ from src.config.config_mcad_parameters import (
     CSV_PARAMETERS,
 )
 from src.modules.geometry.lambda_geometry import (
-    GEOMETRY_INPUT_COLUMNS,
     LambdaValues,
     lambdas_from_geometry,
 )
+from src.modules.geometry.parameter_schema import GEOMETRY_INPUT_COLUMNS
 
 
 def _add_lambda_columns(df: pd.DataFrame) -> pd.DataFrame:

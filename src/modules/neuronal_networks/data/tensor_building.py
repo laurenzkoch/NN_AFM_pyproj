@@ -11,6 +11,7 @@ from pandas.core.groupby.generic import DataFrameGroupBy
 from src.config.config_mcad_parameters import AXIS_LIST
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
+from src.modules.geometry.parameter_schema import GEOMETRY_INPUT_COLUMNS
 from src.modules.neuronal_networks.data.tensors import MachineDataTensor
 
 
@@ -23,6 +24,11 @@ def create_machine_tensors(
     geometry_array: NDArray[np.float32] = np.empty(
         (machine_count, len(MACHINE_DEFINITION)),
         dtype=np.float32,
+    )
+
+    physical_geometry: NDArray[np.float64] = np.empty(
+        (machine_count, len(GEOMETRY_INPUT_COLUMNS)),
+        dtype=np.float64,
     )
 
     map_array: NDArray[np.float32] = np.full(
@@ -45,10 +51,11 @@ def create_machine_tensors(
 
     for machine_index, (geometry, frame) in enumerate(machine_groups):
         geometry_array[machine_index] = geometry
+        physical_geometry[machine_index] = frame.iloc[0][list(GEOMETRY_INPUT_COLUMNS)]
         coordinates: list[NDArray[np.intp]] = []
 
         for axis_name in AXIS_LIST:
-            mapped = frame[axis_name].map(axis_lookups[axis_name])
+            mapped = axis_lookups[axis_name].reindex(frame[axis_name].to_numpy())
 
             if bool(mapped.isna().any()):
                 raise ValueError(
@@ -74,6 +81,7 @@ def create_machine_tensors(
     return MachineDataTensor(
         geometry_tensor=torch.from_numpy(geometry_array),
         map_tensor=torch.from_numpy(map_array),
+        physical_geometry=torch.from_numpy(physical_geometry),
     )
 
 
@@ -87,6 +95,14 @@ def merge_machine_data(
     if len(sources) == 1:
         return sources[0]
 
+    physical_parts = [
+        source.physical_geometry
+        for source in sources
+        if source.physical_geometry is not None
+    ]
+    if physical_parts and len(physical_parts) != len(sources):
+        raise ValueError("Physical geometry is missing for some dataset sources.")
+
     return MachineDataTensor(
         geometry_tensor=torch.cat(
             [source.geometry_tensor for source in sources],
@@ -96,4 +112,5 @@ def merge_machine_data(
             [source.map_tensor for source in sources],
             dim=0,
         ),
+        physical_geometry=torch.cat(physical_parts, dim=0) if physical_parts else None,
     )

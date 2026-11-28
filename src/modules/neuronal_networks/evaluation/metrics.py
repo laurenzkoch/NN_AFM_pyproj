@@ -17,13 +17,13 @@ def checked_pairs(
     y_pred: Tensor,
 ) -> tuple[Tensor, Tensor]:
     if y_true.shape != y_pred.shape:
-        raise ValueError("Prediction/map_reference_validation shapes differ")
+        raise ValueError("Prediction/map_reference_test shapes differ")
     if y_true.ndim < 2 or y_true.numel() == 0:
         raise ValueError("Expected nonempty data with a channel axis")
     if not torch.isfinite(y_true).all():
-        raise ValueError("Nonfinite map_reference_validation")
+        raise ValueError("Nonfinite map_reference_test")
     if not torch.isfinite(y_pred).all():
-        raise ValueError("Nonfinite map_prediction_validation")
+        raise ValueError("Nonfinite map_prediction_test")
     return (
         y_true.reshape(-1, y_true.shape[-1]).double(),
         y_pred.reshape(-1, y_pred.shape[-1]).double(),
@@ -55,9 +55,7 @@ def calc_r_squared_report(y_true: Tensor, y_pred: Tensor) -> R2Report:
 def calc_r_squared(y_true: Tensor, y_pred: Tensor) -> float:
     report = calc_r_squared_report(y_true, y_pred)
     if report.mean is None:
-        raise ValueError(
-            "Overall R2 undefined: constant map_reference_validation channel"
-        )
+        raise ValueError("Overall R2 undefined: constant map_reference_test channel")
     return report.mean
 
 

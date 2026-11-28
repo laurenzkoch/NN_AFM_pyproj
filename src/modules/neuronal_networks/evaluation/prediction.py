@@ -58,5 +58,6 @@ def evaluate_surrogate(
         "r2_per_channel": list(r2.per_channel),
         "mae_physical_per_channel": errors.abs().mean(dim=0).tolist(),
         "mse_physical_per_channel": errors.square().mean(dim=0).tolist(),
+        "maxae_physical_per_channel": errors.abs().amax(dim=0).tolist(),
         "points_per_channel": reference.shape[0],
     }

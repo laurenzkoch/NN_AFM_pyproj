@@ -8,7 +8,7 @@ from src.config.config_mcad_parameters import AXIS_LIST
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
@@ -79,12 +79,22 @@ class AutoencoderCollection:
 
         return self.autoencoders[channel_index]
 
+    def training_machine_ids(self) -> frozenset[str]:
+        return frozenset(self.split_machine_ids["train"])
+
+    def selection_machine_ids(self) -> set[str]:
+        """Return machines used for fitting or selecting this collection."""
+        selection = "validation" if "validation" in self.split_machine_ids else "test"
+        return set(self.split_machine_ids["train"]) | set(
+            self.split_machine_ids[selection]
+        )
+
     def prepare_data(
         self,
-        data: TrainValidationTestDataTensors,
+        data: TrainTestDataTensors,
         *,
         copy_data: bool = True,
-    ) -> TrainValidationTestDataTensors:
+    ) -> TrainTestDataTensors:
 
         channel_count: int = len(self.channel_names)
 
@@ -143,32 +153,25 @@ class AutoencoderCollection:
                     else split.geometry_tensor
                 ),
                 map_tensor=normalized,
+                physical_geometry=split.physical_geometry,
             )
 
-        prepared: TrainValidationTestDataTensors
+        prepared: TrainTestDataTensors
 
         if copy_data:
             prepared = replace(
                 data,
                 train=rebase_split(data.train),
-                validation=rebase_split(data.validation),
-                test=(rebase_split(data.test) if data.test is not None else None),
+                test=rebase_split(data.test),
                 target_minimum=(self.target_minimum.detach().cpu().clone()),
                 target_denominator=(self.target_denominator.detach().cpu().clone()),
             )
 
         else:
             data.train = rebase_split(data.train)
-
-            data.validation = rebase_split(data.validation)
-
-            if data.test is not None:
-                data.test = rebase_split(data.test)
-
+            data.test = rebase_split(data.test)
             data.target_minimum = self.target_minimum.detach().cpu().clone()
-
             data.target_denominator = self.target_denominator.detach().cpu().clone()
-
             prepared = data
 
         self.validate_compatible(prepared)
@@ -176,7 +179,9 @@ class AutoencoderCollection:
 
     def validate_compatible(
         self,
-        data: TrainValidationTestDataTensors,
+        data: TrainTestDataTensors,
+        *,
+        evaluating_collection: bool = False,
     ) -> None:
 
         if set(self.map_axes) != set(AXIS_LIST) or set(data.map_axes) != set(AXIS_LIST):
@@ -225,33 +230,32 @@ class AutoencoderCollection:
             ):
                 raise ValueError(f"Autoencoder normalization differs: {name}")
 
-        for split_name in ("train", "validation"):
-            if (
-                split_name not in self.split_machine_ids
-                or split_name not in data.split_machine_ids
-            ):
-                raise ValueError(f"Missing dataset split: {split_name}")
-
-            saved_ids: tuple[str, ...] = self.split_machine_ids[split_name]
-            current_ids: tuple[str, ...] = data.split_machine_ids[split_name]
-
-            if len(set(saved_ids)) != len(saved_ids) or len(set(current_ids)) != len(
-                current_ids
-            ):
+        for split_name in ("train", "test"):
+            current_ids = data.split_machine_ids[split_name]
+            if len(set(current_ids)) != len(current_ids):
                 raise ValueError(f"Duplicate machine IDs in split: {split_name}")
 
-        training_ids: set[str] = set(self.split_machine_ids["train"])
-        validation_ids: set[str] = set(self.split_machine_ids["validation"])
-        test_ids: set[str] = set(data.split_machine_ids.get("test", ()))
+        saved_test_ids = self.split_machine_ids.get("test", ())
+        own_evaluation = (
+            evaluating_collection
+            and "validation" not in self.split_machine_ids
+            and self.split_machine_ids["train"] == data.split_machine_ids["train"]
+            and saved_test_ids == data.split_machine_ids["test"]
+        )
 
-        if training_ids & validation_ids:
-            raise ValueError("Autoencoder training and validation machines overlap.")
+        if not own_evaluation:
+            autoencoder_training_ids = self.training_machine_ids()
 
-        if (training_ids | validation_ids) & test_ids:
-            raise ValueError(
-                "Test machines were used during autoencoder training "
-                "or model selection."
-            )
+            for split_name in ("train", "test"):
+                overlap = autoencoder_training_ids.intersection(
+                    data.split_machine_ids[split_name]
+                )
+                if overlap:
+                    raise ValueError(
+                        "Autoencoder training machines cannot be reused in "
+                        f"the combined model's {split_name} split "
+                        f"({len(overlap)} machines)."
+                    )
 
         for source_name in self.source_hashes.keys() & data.source_hashes.keys():
             if self.source_hashes[source_name] != data.source_hashes[source_name]:

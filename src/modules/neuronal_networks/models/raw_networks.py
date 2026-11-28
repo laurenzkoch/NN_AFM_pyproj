@@ -32,6 +32,7 @@ def create_raw_networks(
     *,
     seed: int,
     fixed_autoencoders: AutoencoderCollection | None = None,
+    channel_seeds: tuple[int, ...] | None = None,
 ) -> RawNetworks:
     if type(seed) is not int or not 0 <= seed < 2**32:
         raise ValueError("The initialization seed must be an integer in [0, 2**32).")
@@ -49,10 +50,16 @@ def create_raw_networks(
     parts: list[SubSurrogateModel] = []
     autoencoders: list[Conv3dAutoencoder] = []
 
+    if channel_seeds is not None and len(channel_seeds) != len(architecture.channels):
+        raise ValueError("Expected one initialization seed per channel.")
+
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(seed)
 
-        for channel in architecture.channels:
+        for index, channel in enumerate(architecture.channels):
+            if channel_seeds is not None:
+                torch.manual_seed(channel_seeds[index])
+
             cnn = channel.autoencoder
 
             if cnn is not None and architecture.model_kind == "autoencoders":

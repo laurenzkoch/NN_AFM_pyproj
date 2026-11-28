@@ -132,17 +132,15 @@ Alle ausgewählten Dateien müssen kompatible Metadaten besitzen.
 Fehlende, ungültige oder inkompatible Metadaten führen zum Abbruch mit
 Angabe der betroffenen Datei.
 
-Die Trainingsquellen werden vor dem Validierungssplit zusammengeführt.
-Anschließend wird auf Maschinenebene deterministisch aufgeteilt:
+Die angegebenen Trainingsdateien werden auf Maschinenebene zusammengeführt.
+Die übrigen CSV-Dateien im Ordner `data/Training_data` werden als Testquellen
+geladen. In beiden Gruppen muss mindestens eine verwendbare Maschine bleiben.
 
-- Validierung: `int(Anzahl_Maschinen * 0.2)`
-- Training: die verbleibenden Maschinen
-
-Insgesamt sind mindestens fünf vollständige Trainingsmaschinen erforderlich.
-
-Die Testquellen werden separat zusammengeführt.
-Mehrfach vorhandene Maschinen innerhalb einer Gruppe sowie
-Überschneidungen zwischen Training, Validierung und Test werden abgelehnt.
+Eine vollständige Maschine mit `BMean_AirGap = 0` an allen Rasterpunkten
+wird beim Laden verworfen. Die Quelldatei bleibt unverändert. Eine CSV
+erscheint in den verwendeten Quellen, sobald sie mindestens eine Maschine
+beiträgt. Doppelte Maschinen innerhalb einer Gruppe und Überschneidungen
+zwischen Training und Test führen zu einem Fehler.
 
 Jede Quelldatei muss vollständige Kennfelder für die verwendeten Maschinen
 bereitstellen. Teilkennfelder verschiedener Dateien werden nicht zu einem
@@ -151,7 +149,7 @@ vollständigen Maschinenkennfeld zusammengesetzt.
 ### Normalisierung
 
 Die Ausgangsskalierung wird ausschließlich auf dem Trainingsanteil bestimmt.
-Validierungs- und Testdaten werden mit denselben Werten skaliert.
+Testdaten werden mit denselben Werten skaliert.
 
 Bei Verwendung bereits trainierter Autoencoder werden die Daten auf deren
 gespeicherte Ausgangsskalierung umgestellt. Diese ist Bestandteil der
@@ -170,7 +168,7 @@ python -m src.executable_files.main_optimize `
     --max_layer 5 `
     --max_neuron 500 `
     --unit_step 10
-```
+```[config_logging.py](../src/config/config_logging.py)
 
 Die Dateinamen sind durch vorhandene Trainingsdateien zu ersetzen.
 
@@ -180,17 +178,16 @@ Bei 100 Trials und vier Workern beträgt das Zielbudget 400 Trials je Kanal.
 Die Architektursuche verwendet Optuna mit TPE. Das Zielbudget zählt Trials.
 Mehrere Trials können dieselbe Architektur testen.
 
-In `TrainingSettings` wählt `loss_function="mse"` den Standardverlust.
-Mit `loss_function="relative_squared"` wird der mittlere quadrierte
-relative Fehler verwendet. Sein Nenner ist der Betrag des physikalischen
-Referenzwerts, begrenzt nach unten auf `1e-6` in der Einheit des Kanals.
-Die CLI-Option `--loss-function` steht für Optimierung und Standalone-Training
-zur Verfügung.
+Training und Optimierung verwenden MSE auf den normalisierten Zielwerten.
+Der MSE auf den externen Testdaten steuert Early Stopping und die Rangfolge
+der Optuna-Trials. Die im Report ausgewiesenen Testwerte stammen damit aus
+dem Datensatz, der auch zur Modellauswahl dient.
 
-Der gewählte Validierungs-Loss steuert Early Stopping und bei der Optimierung
-die Rangfolge der Trials. Studies mit unterschiedlichen Loss-Funktionen
-werden getrennt geführt. Der Report weist weiterhin unter anderem R² und
-den MAE in physikalischen Einheiten aus.
+Der Report enthält R², MAE in physikalischen Einheiten und MARE in Prozent.
+Für MARE wird der Betrag des physikalischen Referenzwerts im Nenner auf
+mindestens `1e-4` begrenzt. Für Report, Einzelplots und Trainingsdatenanalyse
+muss Arial installiert sein. Die Anwendung prüft die Schrift vor dem Start,
+wenn der Lauf Reports erzeugt.
 
 Bereits abgeschlossene Trials einer kompatiblen gespeicherten Study werden
 auf das Zielbudget angerechnet. Vollständig bearbeitete Kanäle müssen nicht

@@ -10,7 +10,7 @@ import pytest
 
 from src.modules.data_management.simulation_metadata import SimulationMetadata
 from src.modules.domain.reference_run import ReferenceRunResult
-from src.modules.neuronal_networks.data.tensors import TrainValidationTestDataTensors
+from src.modules.neuronal_networks.data.tensors import TrainTestDataTensors
 from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkSearchSpace,
 )
@@ -195,7 +195,7 @@ def test_simulation_cancellation_kills_pool_and_stops_batches(
 def test_optimizer_cancellation_cleans_up_all_started_workers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    tensor_data: TrainValidationTestDataTensors,
+    tensor_data: TrainTestDataTensors,
     event_queues: tuple[
         ProcessQueue[PipelineEvent],
         ProcessQueue[logging.LogRecord],

@@ -11,8 +11,7 @@ import optuna
 import pytest
 from optuna.storages import JournalStorage
 
-from src.config.training_settings import LossFunction
-from src.modules.neuronal_networks.data.tensors import TrainValidationTestDataTensors
+from src.modules.neuronal_networks.data.tensors import TrainTestDataTensors
 from src.modules.neuronal_networks.optimization.journal_storage import (
     create_journal_storage,
 )
@@ -27,12 +26,10 @@ from src.modules.runtime.events import EventType, PipelineEvent
 
 
 @pytest.mark.training
-@pytest.mark.parametrize("loss_function", ("mse", "relative_squared"))
 def test_worker_runs_requested_trials_once(
     tmp_path: Path,
-    tensor_data: TrainValidationTestDataTensors,
+    tensor_data: TrainTestDataTensors,
     event_queues: tuple[ProcessQueue[PipelineEvent], ProcessQueue[logging.LogRecord]],
-    loss_function: LossFunction,
 ) -> None:
     progress, _ = event_queues
     journal_path: Path = tmp_path / "study.journal"
@@ -45,7 +42,6 @@ def test_worker_runs_requested_trials_once(
         trainer=NNTrainer(
             num_epochs=2,
             patience=1,
-            loss_function=loss_function,
         ),
         network_type="MLP",
         channel_index=0,
@@ -95,7 +91,7 @@ def test_worker_runs_requested_trials_once(
 @pytest.mark.training
 def test_workers_share_journal(
     tmp_path: Path,
-    tensor_data: TrainValidationTestDataTensors,
+    tensor_data: TrainTestDataTensors,
     event_queues: tuple[
         ProcessQueue[PipelineEvent],
         ProcessQueue[logging.LogRecord],

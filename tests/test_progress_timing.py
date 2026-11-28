@@ -104,7 +104,10 @@ def test_remaining_time_refresh_is_limited_to_one_second(
 
         clock.seconds = 11.0
 
-        assert pipeline._get_remaining_time_text(timing) == format_duration(44.0)
+        assert pipeline._get_remaining_time_text(timing) == format_duration(41.5)
+
+        clock.seconds = 12.0
+        assert pipeline._get_remaining_time_text(timing) == format_duration(40.5)
 
         pipeline._terminal_event = EventType.FINISHED
 

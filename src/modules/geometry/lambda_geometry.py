@@ -7,24 +7,7 @@ from dataclasses import dataclass, field, fields
 import numpy as np
 from numpy.typing import NDArray
 
-GEOMETRY_INPUT_COLUMNS: tuple[str, ...] = (
-    "Slot_Number",
-    "Pole_Number",
-    "Airgap",
-    "Stator_Bore",
-    "Stator_Lam_Dia",
-    "Magnet_Arc_[ED]",
-    "Magnet_Length",
-    "Slot_Width",
-    "Slot_Depth",
-    "Magnet_Thickness",
-    "Magnet_Embed_Depth",
-    "Stator_Lam_Length",
-    "Rotor_Lam_Length",
-    "Slot_Opening",
-    "Tooth_Tip_Depth",
-    "Slot_Corner_Radius",
-)
+from src.modules.geometry.parameter_schema import GEOMETRY_INPUT_COLUMNS
 
 
 @dataclass(frozen=True, slots=True)

@@ -20,7 +20,7 @@ from src.modules.data_management.json_types import JSONValue
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
 from src.modules.neuronal_networks.data.pointwise import POINT_FEATURE_NAMES
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.model_data_io.network_io import (
     AutoencoderCheckpoint,
@@ -100,7 +100,7 @@ class SurrogateCheckpointV2(TypedDict):
 def save_bundle(
     path: Path,
     model: SurrogateModel,
-    data: TrainValidationTestDataTensors,
+    data: TrainTestDataTensors,
     metrics: dict[str, JSONValue],
     seed: int,
     autoencoders: AutoencoderCollection | None = None,
@@ -280,7 +280,6 @@ def save_bundle(
 def _validate_surrogate_metadata(
     checkpoint: SurrogateCheckpointV2,
 ) -> None:
-
     pointwise: bool = checkpoint["model_type"] == "pointwise_surrogate_model"
     expected_features: list[str] = list(
         POINT_FEATURE_NAMES if pointwise else MACHINE_DEFINITION

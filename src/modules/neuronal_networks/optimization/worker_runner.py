@@ -9,7 +9,7 @@ from multiprocessing.queues import Queue as ProcessQueue
 from pathlib import Path
 
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class OptimizationWorkerRunner:
-    data: TrainValidationTestDataTensors
+    data: TrainTestDataTensors
     trainer: NNTrainer
     network_type: NetworkType
     channel_index: int
@@ -56,17 +56,13 @@ class OptimizationWorkerRunner:
             else time.monotonic() + self.worker_timeout_seconds
         )
 
-        worker_data: TrainValidationTestDataTensors = TrainValidationTestDataTensors(
+        worker_data: TrainTestDataTensors = TrainTestDataTensors(
             train=self.data.train.select_channel(self.channel_index),
-            validation=self.data.validation.select_channel(self.channel_index),
-            test=None,
+            test=self.data.test.select_channel(self.channel_index),
             map_axes=self.data.map_axes,
             target_minimum=self.data.target_minimum,
             target_denominator=self.data.target_denominator,
-            split_machine_ids={
-                **self.data.split_machine_ids,
-                "test": (),
-            },
+            split_machine_ids=self.data.split_machine_ids,
             source_hashes=self.data.source_hashes,
         )
 

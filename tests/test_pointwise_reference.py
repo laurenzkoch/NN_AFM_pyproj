@@ -15,7 +15,7 @@ from src.modules.neuronal_networks.data.pointwise import (
 )
 from src.modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.evaluation.export import save_evaluation
 from src.modules.neuronal_networks.model_data_io.model_io import (
@@ -88,10 +88,10 @@ def test_point_batches_keep_geometry_and_target_in_grid_order() -> None:
 
 @pytest.mark.training
 def test_point_trainer_restores_best_weighted_validation_loss(
-    tensor_data: TrainValidationTestDataTensors,
+    tensor_data: TrainTestDataTensors,
 ) -> None:
     training = tensor_data.train.select_channel(0)
-    validation = tensor_data.validation.select_channel(0)
+    test = tensor_data.test.select_channel(0)
 
     network = MLP(
         num_input_neurons=len(POINT_FEATURE_NAMES),
@@ -107,7 +107,7 @@ def test_point_trainer_restores_best_weighted_validation_loss(
     result = trainer.start(
         neuronal_network=network,
         train_data=training,
-        validation_data=validation,
+        test_data=test,
         point_map_axes=tensor_data.map_axes,
         point_batch_size=32,
     )
@@ -120,15 +120,15 @@ def test_point_trainer_restores_best_weighted_validation_loss(
 
     model = SurrogateModel([SubSurrogateModel(network)], pointwise=True)
     prediction = model.predict_grid(
-        validation.geometry_tensor,
+        test.geometry_tensor,
         tensor_data.map_axes,
         batch_size=17,
     )
 
     expected_mse = float(
-        (prediction.double() - validation.map_tensor.double()).square().mean().item()
+        (prediction.double() - test.map_tensor.double()).square().mean().item()
     )
-    assert trainer.best_validation_loss == pytest.approx(
+    assert trainer.best_test_loss == pytest.approx(
         expected_mse,
         rel=1e-6,
         abs=1e-8,
@@ -136,7 +136,7 @@ def test_point_trainer_restores_best_weighted_validation_loss(
 
 
 def test_point_and_map_studies_cannot_share_trials(
-    tensor_data: TrainValidationTestDataTensors,
+    tensor_data: TrainTestDataTensors,
 ) -> None:
     trainer = NNTrainer(num_epochs=2, patience=1)
     search_space = NetworkSearchSpace(
@@ -180,7 +180,7 @@ def test_point_and_map_studies_cannot_share_trials(
 
 def test_point_model_checkpoint_raw_model_and_evaluation_round_trip(
     tmp_path: Path,
-    tensor_data: TrainValidationTestDataTensors,
+    tensor_data: TrainTestDataTensors,
 ) -> None:
     # Analytic prediction for channel c: q-current density + c.
     parts: list[SubSurrogateModel] = []
@@ -215,15 +215,15 @@ def test_point_model_checkpoint_raw_model_and_evaluation_round_trip(
 
     q_axis = torch.as_tensor(
         tensor_data.map_axes[AXIS_LIST[1]],
-        dtype=tensor_data.validation.map_tensor.dtype,
+        dtype=tensor_data.test.map_tensor.dtype,
     )
     channel_offsets = torch.arange(len(OUTPUT_NEURON_LIST), dtype=q_axis.dtype)
     expected = (
         q_axis.reshape(1, 1, -1, 1, 1) + channel_offsets.reshape(1, 1, 1, 1, -1)
-    ).expand_as(tensor_data.validation.map_tensor)
+    ).expand_as(tensor_data.test.map_tensor)
 
     actual = restored.predict_grid(
-        tensor_data.validation.geometry_tensor,
+        tensor_data.test.geometry_tensor,
         tensor_data.map_axes,
         batch_size=17,
     )
@@ -251,13 +251,13 @@ def test_point_model_checkpoint_raw_model_and_evaluation_round_trip(
         data=tensor_data,
     )
     evaluation = torch.load(evaluation_path, map_location="cpu", weights_only=True)
-    validation_export = evaluation["splits"]["validation"]
+    test_export = evaluation["splits"]["test"]
     expected_physical = (
         expected.double() * tensor_data.target_denominator.double()
         + tensor_data.target_minimum.double()
     )
 
     torch.testing.assert_close(
-        validation_export["prediction_physical"],
+        test_export["prediction_physical"],
         expected_physical,
     )

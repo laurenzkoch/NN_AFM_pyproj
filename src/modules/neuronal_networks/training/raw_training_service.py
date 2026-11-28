@@ -6,7 +6,7 @@ from multiprocessing.queues import Queue as ProcessQueue
 
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.models.architecture import (
     RawModelArchitecture,
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 @dataclass(slots=True)
 class RawTrainingService:
     architecture: RawModelArchitecture
-    data: TrainValidationTestDataTensors
+    data: TrainTestDataTensors
     trainer: NNTrainer
     seed: int
     progress_queue: ProcessQueue[PipelineEvent]

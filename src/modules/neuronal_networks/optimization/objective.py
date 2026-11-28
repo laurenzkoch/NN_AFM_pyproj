@@ -15,7 +15,7 @@ from src.modules.neuronal_networks.data.pointwise import (
 )
 from src.modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
@@ -27,14 +27,13 @@ from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkType,
     checked_network_type,
 )
-from src.modules.neuronal_networks.training.losses import TargetScale
 from src.modules.neuronal_networks.training.trainer import NNTrainer
 
 
 class Objective:
     def __init__(
         self,
-        data: TrainValidationTestDataTensors,
+        data: TrainTestDataTensors,
         trainer: NNTrainer,
         network_type: NetworkType,
         channel_index: int,
@@ -75,7 +74,7 @@ class Objective:
         if type(selected_channel_index) is not int or selected_channel_index < 0:
             raise ValueError("Invalid data channel index.")
 
-        for split in (data.train, data.validation):
+        for split in (data.train, data.test):
             if split.map_tensor.ndim != 5:
                 raise ValueError("Expected a five-dimensional map tensor.")
 
@@ -100,9 +99,9 @@ class Objective:
             ].detach(),
         )
 
-        self._validation_source: MachineDataTensor = MachineDataTensor(
-            geometry_tensor=data.validation.geometry_tensor.detach(),
-            map_tensor=data.validation.map_tensor[
+        self._test_source: MachineDataTensor = MachineDataTensor(
+            geometry_tensor=data.test.geometry_tensor.detach(),
+            map_tensor=data.test.map_tensor[
                 ...,
                 selected_channel_index : selected_channel_index + 1,
             ]
@@ -112,11 +111,6 @@ class Objective:
         self.trainer: NNTrainer = trainer
         self.network_type: NetworkType = network_type
         self.channel_index: int = channel_index
-        self.target_scale: TargetScale = TargetScale.from_channel(
-            data.target_minimum,
-            data.target_denominator,
-            channel_index,
-        )
         self.search_space: NetworkSearchSpace = search_space
         self.seed: int = seed
 
@@ -168,9 +162,9 @@ class Objective:
             map_tensor=self._train_source.map_tensor,
         )
 
-        validation_data: MachineDataTensor = MachineDataTensor(
-            geometry_tensor=self._validation_source.geometry_tensor,
-            map_tensor=self._validation_source.map_tensor,
+        test_data: MachineDataTensor = MachineDataTensor(
+            geometry_tensor=self._test_source.geometry_tensor,
+            map_tensor=self._test_source.map_tensor,
         )
         map_shape: tuple[int, ...] = tuple(train_data.map_tensor.shape[1:-1])
 
@@ -206,9 +200,8 @@ class Objective:
         self.trainer.start(
             neuronal_network=network,
             train_data=train_data,
-            validation_data=validation_data,
+            test_data=test_data,
             trained_autoencoder=autoencoder,
-            target_scale=self.target_scale,
             point_map_axes=self.point_map_axes,
             point_batch_size=(
                 DEFAULT_POINT_BATCH_SIZE
@@ -217,10 +210,10 @@ class Objective:
             ),
         )
 
-        validation_loss: float = float(self.trainer.best_validation_loss)
+        test_loss: float = float(self.trainer.best_test_loss)
 
-        if not np.isfinite(validation_loss):
-            raise FloatingPointError("The trial produced a non-finite validation loss.")
+        if not np.isfinite(test_loss):
+            raise FloatingPointError("The trial produced a non-finite test loss.")
 
         trial.set_user_attr(
             "architecture",
@@ -240,7 +233,7 @@ class Objective:
 
         trial.set_user_attr("loss_scope", loss_scope)
 
-        return validation_loss
+        return test_loss
 
     def _get_layer(self, trial: optuna.Trial) -> tuple[int, ...]:
 

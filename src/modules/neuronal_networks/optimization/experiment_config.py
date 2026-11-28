@@ -16,7 +16,7 @@ from src.modules.data_management.hashing import (
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
 from src.modules.neuronal_networks.data.pointwise import POINT_FEATURE_NAMES
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
@@ -25,13 +25,12 @@ from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkSearchSpace,
     NetworkType,
 )
-from src.modules.neuronal_networks.training.losses import RELATIVE_ERROR_MIN_DENOMINATOR
 from src.modules.neuronal_networks.training.trainer import NNTrainer
 
 
 @dataclass(frozen=True, slots=True)
 class ExperimentConfigBuilder:
-    data: TrainValidationTestDataTensors
+    data: TrainTestDataTensors
     trainer: NNTrainer
     network_type: NetworkType
     channel_index: int
@@ -83,19 +82,21 @@ class ExperimentConfigBuilder:
         relevant_sources: tuple[str, ...] = (
             "src/config/config_mcad_parameters.py",
             "src/config/config_nn_parameters.py",
+            "src/config/result_channels.py",
+            "src/modules/geometry/parameter_schema.py",
+            "src/modules/geometry/lambda_geometry.py",
+            "src/modules/geometry/feature_schema.py",
             "src/modules/neuronal_networks/data/loading.py",
             "src/modules/neuronal_networks/data/features.py",
             "src/modules/neuronal_networks/data/sources.py",
             "src/modules/neuronal_networks/data/tensors.py",
             "src/modules/neuronal_networks/data/tensor_building.py",
             "src/modules/neuronal_networks/data/normalization.py",
-            "src/modules/neuronal_networks/data/splitting.py",
             "src/modules/data_management/grid_alignment.py",
             "src/modules/data_management/hashing.py",
             "src/modules/neuronal_networks/data/identity.py",
             "src/modules/neuronal_networks/optimization/validation.py",
             "src/modules/neuronal_networks/training/trainer.py",
-            "src/modules/neuronal_networks/training/losses.py",
             "src/modules/neuronal_networks/training/monitoring.py",
             "src/modules/neuronal_networks/training/resources.py",
             "src/modules/neuronal_networks/training/surrogate.py",
@@ -141,7 +142,7 @@ class ExperimentConfigBuilder:
             relevant_sources += ("src/modules/neuronal_networks/data/pointwise.py",)
 
         return {
-            "version": 2,
+            "version": 3,
             "sources": self.data.source_hashes,
             "split_ids": self.data.split_machine_ids,
             "map_axes": {
@@ -168,12 +169,8 @@ class ExperimentConfigBuilder:
                 "epochs": self.trainer.num_epochs,
                 "patience": self.trainer.patience,
                 "loss_scope": loss_scope,
-                "loss_function": self.trainer.loss_function,
-                "relative_min_denominator": (
-                    RELATIVE_ERROR_MIN_DENOMINATOR
-                    if self.trainer.loss_function == "relative_squared"
-                    else None
-                ),
+                "selection_split": "test",
+                "loss_function": "mse",
                 **pointwise_settings,
             },
             "search": asdict(self.search_space),

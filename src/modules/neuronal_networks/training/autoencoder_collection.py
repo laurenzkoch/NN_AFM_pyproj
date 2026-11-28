@@ -7,7 +7,7 @@ from src.config.config_mcad_parameters import (
 )
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
@@ -16,7 +16,6 @@ from src.modules.neuronal_networks.models.autoencoder_collection import (
     AutoencoderCollection,
 )
 from src.modules.neuronal_networks.models.mlp import MLP
-from src.modules.neuronal_networks.training.losses import TargetScale
 from src.modules.neuronal_networks.training.resources import (
     release_training_resources,
 )
@@ -33,7 +32,7 @@ class AutoencoderCollectionTrainer:
     def fit(
         self,
         autoencoders: tuple[Conv3dAutoencoder, ...],
-        data: TrainValidationTestDataTensors,
+        data: TrainTestDataTensors,
         *,
         copy_models: bool = True,
         on_channel_complete: Callable[[int], None] | None = None,
@@ -50,7 +49,7 @@ class AutoencoderCollectionTrainer:
 
         for split_name, split in (
             ("train", data.train),
-            ("validation", data.validation),
+            ("test", data.test),
         ):
             if (
                 split.map_tensor.ndim != 5
@@ -59,8 +58,8 @@ class AutoencoderCollectionTrainer:
             ):
                 raise ValueError(f"Invalid autoencoder training data: {split_name}")
 
-        if data.train.map_tensor.shape[1:] != data.validation.map_tensor.shape[1:]:
-            raise ValueError("Training and validation map dimensions must match.")
+        if data.train.map_tensor.shape[1:] != data.test.map_tensor.shape[1:]:
+            raise ValueError("Training and test map dimensions must match.")
 
         prepared_autoencoders: tuple[Conv3dAutoencoder, ...] = (
             tuple(copy.deepcopy(autoencoder) for autoencoder in autoencoders)
@@ -83,7 +82,7 @@ class AutoencoderCollectionTrainer:
             source_hashes=dict(data.source_hashes),
         )
 
-        collection.validate_compatible(data)
+        collection.validate_compatible(data, evaluating_collection=True)
 
         expected_shape: tuple[int, ...] = tuple(data.train.map_tensor.shape[1:-1])
 
@@ -117,13 +116,8 @@ class AutoencoderCollectionTrainer:
                 trained_network: MLP | Conv3dAutoencoder = self.nn_trainer.start(
                     neuronal_network=autoencoder,
                     train_data=data.train.select_channel(channel_index),
-                    validation_data=data.validation.select_channel(channel_index),
+                    test_data=data.test.select_channel(channel_index),
                     trained_autoencoder=None,
-                    target_scale=TargetScale.from_channel(
-                        data.target_minimum,
-                        data.target_denominator,
-                        channel_index,
-                    ),
                     cancellation=cancellation,
                 )
             finally:

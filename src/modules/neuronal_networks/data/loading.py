@@ -6,10 +6,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import torch
 from numpy.typing import NDArray
 from pandas.core.groupby.generic import DataFrameGroupBy
-from torch import Tensor
 
 from src.config.config_mcad_parameters import (
     AXIS_LIST,
@@ -35,10 +33,8 @@ from src.modules.neuronal_networks.data.normalization import (
 )
 from src.modules.neuronal_networks.data.sources import (
     normalize_filenames,
+    select_dataset_sources,
     validate_source_metadata,
-)
-from src.modules.neuronal_networks.data.splitting import (
-    split_training_validation_indices,
 )
 from src.modules.neuronal_networks.data.tensor_building import (
     create_machine_tensors,
@@ -46,7 +42,7 @@ from src.modules.neuronal_networks.data.tensor_building import (
 )
 from src.modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 
 logger = logging.getLogger(__name__)
@@ -75,8 +71,8 @@ class DataLoader:
     def load(
         self,
         filename: str,
-        test_filenames: tuple[str, ...] = (),
-    ) -> TrainValidationTestDataTensors:
+        test_filenames: tuple[str, ...] | None = None,
+    ) -> TrainTestDataTensors:
         return self.load_many(
             (filename,),
             test_filenames,
@@ -85,16 +81,19 @@ class DataLoader:
     def load_many(
         self,
         training_filenames: str | Sequence[str],
-        test_filenames: tuple[str, ...] = (),
+        test_filenames: tuple[str, ...] | None = None,
         *,
         excluded_test_machine_ids: Collection[str] = (),
-    ) -> TrainValidationTestDataTensors:
+    ) -> TrainTestDataTensors:
         training_names = normalize_filenames(training_filenames)
 
-        test_names = normalize_filenames(
-            test_filenames,
-            allow_empty=True,
+        test_names = (
+            select_dataset_sources(self.training_directory, training_names).test
+            if test_filenames is None
+            else normalize_filenames(test_filenames, allow_empty=True)
         )
+        if not test_names:
+            raise ValueError("At least one test CSV is required.")
 
         reference = validate_source_metadata(
             self.training_directory,
@@ -115,34 +114,13 @@ class DataLoader:
             csv_decimal_places=self.csv_decimal_places,
         )
 
-        main, main_ids, source_hashes = self._load_group(
+        train, train_ids, train_hashes = self._load_group(
             training_names,
             aligner,
         )
 
-        if main is None:
+        if train is None:
             raise ValueError("No training data was loaded.")
-
-        train_idx, val_idx = split_training_validation_indices(
-            main.geometry_tensor.shape[0],
-            validation_fraction=0.2,
-        )
-
-        train = MachineDataTensor(
-            main.geometry_tensor[train_idx],
-            main.map_tensor[train_idx],
-        )
-
-        validation = MachineDataTensor(
-            main.geometry_tensor[val_idx],
-            main.map_tensor[val_idx],
-        )
-
-        train_ids = tuple(main_ids[int(index)] for index in train_idx)
-
-        validation_ids = tuple(main_ids[int(index)] for index in val_idx)
-
-        del main, main_ids
 
         test, test_ids, test_hashes = self._load_group(
             test_names,
@@ -150,48 +128,36 @@ class DataLoader:
             excluded_machine_ids=excluded_test_machine_ids,
         )
 
-        source_hashes.update(test_hashes)
+        if test is None:
+            raise ValueError("No usable test machines remain after data filtering.")
 
         split_ids = {
             "train": train_ids,
-            "validation": validation_ids,
             "test": test_ids,
         }
-
         require_disjoint_split_ids(split_ids)
 
         minimum, denominator = fit_map_scaling(train.map_tensor)
-
-        for split in (train, validation, test):
-            if split is not None:
-                normalize_map_(
-                    split.map_tensor,
-                    minimum,
-                    denominator,
-                )
+        normalize_map_(train.map_tensor, minimum, denominator)
+        normalize_map_(test.map_tensor, minimum, denominator)
 
         logger.info(
-            "Datasets loaded: "
-            "training_files=%d test_files=%d "
-            "training_machines=%d "
-            "validation_machines=%d "
-            "test_machines=%d",
-            len(training_names),
+            "Datasets loaded: training_files=%d test_files=%d "
+            "training_machines=%d test_machines=%d",
+            len(train_hashes),
             len(test_hashes),
             len(train_ids),
-            len(validation_ids),
             len(test_ids),
         )
 
-        return TrainValidationTestDataTensors(
+        return TrainTestDataTensors(
             train=train,
-            validation=validation,
             test=test,
             map_axes={name: axis.copy() for name, axis in self.map_axes.items()},
-            target_minimum=(minimum.detach().cpu().clone()),
-            target_denominator=(denominator.detach().cpu().clone()),
+            target_minimum=minimum.detach().cpu().clone(),
+            target_denominator=denominator.detach().cpu().clone(),
             split_machine_ids=split_ids,
-            source_hashes=source_hashes,
+            source_hashes={**train_hashes, **test_hashes},
         )
 
     def _load_group(
@@ -221,13 +187,16 @@ class DataLoader:
                 aligner,
             )
 
+            if machines is None:
+                continue
+
             overlap_count: int = len(excluded_ids.intersection(ids))
 
             if overlap_count:
                 logger.info(
                     "Excluded independent test source: "
                     "csv=%s overlapping_machines=%d "
-                    "reason=used_during_autoencoder_training_or_selection",
+                    "reason=used_during_autoencoder_training",
                     name,
                     overlap_count,
                 )
@@ -246,12 +215,7 @@ class DataLoader:
             del machines, ids
 
         if not sources:
-            logger.info(
-                "No independent test sources remain after "
-                "excluding autoencoder training and validation machines."
-            )
-
-            return None, (), {}
+            return None, (), hashes
 
         merged = merge_machine_data(sources)
         sources.clear()
@@ -266,7 +230,7 @@ class DataLoader:
         self,
         name: str,
         aligner: GridAligner,
-    ) -> tuple[MachineDataTensor, tuple[str, ...], str]:
+    ) -> tuple[MachineDataTensor | None, tuple[str, ...], str]:
         path: Path = self.training_directory / name
         source_hash: str = file_sha256(path)
 
@@ -277,7 +241,10 @@ class DataLoader:
         frame = prepare_features(frame)
         frame = aligner.align_speed_grid(frame)
         frame = aligner.align_current_density_grid(frame)
-        frame = self._clean_data(frame, name)
+        frame, zero_field_count = self._clean_data(frame, name)
+
+        if frame.empty and zero_field_count:
+            return None, (), source_hash
 
         if frame.empty:
             raise ValueError(f"No complete reference-grid maps: {name}")
@@ -294,33 +261,6 @@ class DataLoader:
         return machines, ids, source_hash
 
     @staticmethod
-    def check_split_overlap(
-        train_geometry: torch.Tensor,
-        validation_geometry: torch.Tensor,
-        test_geometry: torch.Tensor,
-    ) -> None:
-
-        def machine_keys(
-            geometry: Tensor,
-        ) -> set[tuple[float, ...]]:
-            return {
-                tuple(float(value) for value in row)
-                for row in geometry.detach().cpu().tolist()
-            }
-
-        train_keys = machine_keys(train_geometry)
-        validation_keys = machine_keys(validation_geometry)
-        test_keys = machine_keys(test_geometry)
-
-        if train_keys & validation_keys:
-            raise ValueError("Train and validation contain the same machines")
-
-        if test_keys & (train_keys | validation_keys):
-            raise ValueError(
-                "Test contains machines already used for training/selection"
-            )
-
-    @staticmethod
     def _test_columns(df: pd.DataFrame) -> None:
         missing: list[str] = [
             column for column in CSV_PARAMETERS if column not in df.columns
@@ -335,14 +275,17 @@ class DataLoader:
         _machines = df.groupby(MACHINE_DEFINITION, sort=False)
         return _machines
 
-    def _clean_data(self, df: pd.DataFrame, name: str) -> pd.DataFrame:
-        remove = []
+    def _clean_data(self, df: pd.DataFrame, name: str) -> tuple[pd.DataFrame, int]:
+        remove: list[int] = []
+        zero_field_count = 0
+
         for geometry, frame in self._identify_machines_in_csv(df):
             points = frame[AXIS_LIST]
             if points.duplicated().any():
                 remove.extend(frame.index)
                 logger.warning("Duplicate operating points: %s", geometry)
                 continue
+
             actual: pd.MultiIndex = pd.MultiIndex.from_frame(points)
             missing = self.expected_operating_points.difference(actual)
             extra = actual.difference(self.expected_operating_points)
@@ -355,4 +298,17 @@ class DataLoader:
                     len(missing),
                     len(extra),
                 )
-        return df.drop(remove)
+                continue
+
+            if bool(frame["BMean_AirGap"].eq(0.0).all()):
+                remove.extend(frame.index)
+                zero_field_count += 1
+
+        if zero_field_count:
+            logger.info(
+                "Excluded machines with zero air-gap flux density: csv=%s machines=%d",
+                name,
+                zero_field_count,
+            )
+
+        return df.drop(remove), zero_field_count

@@ -1,3 +1,5 @@
+from src.config.result_channels import RESULT_CHANNELS
+
 D_CURRENT_DENSITY: tuple[float, float] = (-10, 0)
 Q_CURRENT_DENSITY: tuple[float, float] = (1, 25)
 # shaft_speed_norm = shaft_speed_rpm / base_speed_rpm
@@ -11,7 +13,7 @@ SLOT_NUMBER: int = 18
 AIRGAP: tuple[float, float] = (0.75, 3)
 STATOR_BORE: tuple[float, float] = (50, 120)
 
-GEO_PARAMETERS_MIN_MAX_DICT = {
+GEO_PARAMETERS_MIN_MAX_DICT: dict[str, tuple[float, float]] = {
     "Airgap": AIRGAP,
     "Stator_Bore": STATOR_BORE,
 }
@@ -80,15 +82,7 @@ OP_PARAMETERS = [
     "PhaseAdvance",
 ]
 
-SIMULATION_OUTPUT_PARAMETERS: list[str] = [
-    "ShaftTorque",
-    "SystemEfficiency",
-    "BMean_AirGap",
-    "ConductorLoss",
-    "MagnetLoss",
-    "StatorIronLoss_Total",
-    "RotorIronLoss_Total",
-]
+SIMULATION_OUTPUT_PARAMETERS: list[str] = [channel.name for channel in RESULT_CHANNELS]
 
 CSV_DECIMAL_PLACES: int = 12
 
@@ -106,10 +100,7 @@ REFERENCE_CSV_PARAMETERS: list[str] = [
 
 CSV_PARAMETERS: list[str] = MCAD_RESULT_PARAMETERS + REFERENCE_CSV_PARAMETERS
 
-GEO_PARAMETERS = [
-    "Airgap",
-    "Stator_Bore",
-]
+GEO_PARAMETERS: list[str] = list(GEO_PARAMETERS_MIN_MAX_DICT)
 
 AXIS_LIST = [
     "Shaft_Speed_norm",

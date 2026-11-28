@@ -16,7 +16,7 @@ from src.modules.data_management.hashing import (
     canonical_hash,
 )
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
@@ -65,7 +65,7 @@ class OptimizationResult:
 class NNOptimizer:
     def __init__(
         self,
-        data: TrainValidationTestDataTensors,
+        data: TrainTestDataTensors,
         progress_queue: ProcessQueue[PipelineEvent],
         trainer: NNTrainer,
         network_type: NetworkType,
@@ -108,7 +108,7 @@ class NNOptimizer:
         ):
             raise ValueError("Worker timeout must be finite and positive.")
 
-        self.data: TrainValidationTestDataTensors = data
+        self.data: TrainTestDataTensors = data
         self.progress_queue: ProcessQueue[PipelineEvent] = progress_queue
         self.log_queue: ProcessQueue[logging.LogRecord] | None = log_queue
         self.trainer: NNTrainer = trainer
@@ -318,20 +318,19 @@ class NNOptimizer:
         self.channel_result = ChannelOptimizationResult(
             channel_index=self.channel_index,
             architecture=architecture,
-            validation_loss=best_loss,
+            test_loss=best_loss,
             r_squared=None,
             trial_number=best_trial.number,
         )
 
         logger.info(
             "Optimization completed: channel=%s, type=%s, "
-            "layers=%s, latent_dim=%s, validation_loss=%g, loss_function=%s, scope=%s",
+            "layers=%s, latent_dim=%s, test_mse=%g, scope=%s",
             OUTPUT_NEURON_LIST[self.channel_index],
             self.network_type,
             architecture.layers,
             architecture.latent_dim,
             best_loss,
-            self.trainer.loss_function,
             best_trial.user_attrs.get("loss_scope"),
         )
 

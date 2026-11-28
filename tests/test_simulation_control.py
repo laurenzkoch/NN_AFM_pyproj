@@ -39,7 +39,9 @@ def test_default_simulation_starts_locally_without_worker_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("NN_AFM_WORKER_TOKEN", raising=False)
-    monkeypatch.setattr(simulation_run, "configure_application_logging", lambda: None)
+    monkeypatch.setitem(
+        vars(simulation_run), "configure_application_logging", lambda: None
+    )
     modes: list[tuple[bool, bool]] = []
 
     def run_configured(

@@ -10,7 +10,7 @@ from src.modules.neuronal_networks.data.pointwise import (
     POINT_FEATURE_NAMES,
 )
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
@@ -20,7 +20,6 @@ from src.modules.neuronal_networks.models.autoencoder_collection import (
 )
 from src.modules.neuronal_networks.models.mlp import MLP
 from src.modules.neuronal_networks.models.surrogate import SurrogateModel
-from src.modules.neuronal_networks.training.losses import TargetScale
 from src.modules.neuronal_networks.training.resources import (
     release_training_resources,
 )
@@ -37,7 +36,7 @@ class SurrogateModelTrainer:
     def fit(
         self,
         model: SurrogateModel,
-        data: TrainValidationTestDataTensors,
+        data: TrainTestDataTensors,
         autoencoders: AutoencoderCollection | None = None,
         *,
         copy_autoencoders: bool = True,
@@ -59,7 +58,7 @@ class SurrogateModelTrainer:
 
         for split_name, split in (
             ("train", data.train),
-            ("validation", data.validation),
+            ("test", data.test),
         ):
             if (
                 split.map_tensor.ndim != 5
@@ -71,11 +70,10 @@ class SurrogateModelTrainer:
                 raise ValueError(f"Invalid surrogate training data: {split_name}")
 
         if (
-            data.train.map_tensor.shape[1:] != data.validation.map_tensor.shape[1:]
-            or data.train.geometry_tensor.shape[1]
-            != data.validation.geometry_tensor.shape[1]
+            data.train.map_tensor.shape[1:] != data.test.map_tensor.shape[1:]
+            or data.train.geometry_tensor.shape[1] != data.test.geometry_tensor.shape[1]
         ):
-            raise ValueError("Training and validation dimensions must match.")
+            raise ValueError("Training and test dimensions must match.")
 
         if any(part.cnn_autoencoder is not None for part in model.submodels):
             raise ValueError(
@@ -152,13 +150,8 @@ class SurrogateModelTrainer:
                 trained_network: MLP | Conv3dAutoencoder = self.nn_trainer.start(
                     neuronal_network=part.mlp,
                     train_data=data.train.select_channel(channel_index),
-                    validation_data=data.validation.select_channel(channel_index),
+                    test_data=data.test.select_channel(channel_index),
                     trained_autoencoder=channel_autoencoder,
-                    target_scale=TargetScale.from_channel(
-                        data.target_minimum,
-                        data.target_denominator,
-                        channel_index,
-                    ),
                     cancellation=cancellation,
                     point_map_axes=data.map_axes if model.pointwise else None,
                     point_batch_size=point_batch_size,

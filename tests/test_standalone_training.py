@@ -21,7 +21,7 @@ from src.modules.application import training_run
 from src.modules.gui import userinterface
 from src.modules.neuronal_networks.data.pointwise import POINT_FEATURE_NAMES
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.model_data_io import (
     model_paths,
@@ -131,7 +131,8 @@ class HeadlessUI:
 def test_complete_standalone_training_without_gui_or_motorcad(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    tensor_data: TrainValidationTestDataTensors,
+    tensor_data: TrainTestDataTensors,
+    combined_tensor_data: TrainTestDataTensors,
     trained_cnns: AutoencoderCollection,
     kind: str,
 ) -> None:
@@ -150,6 +151,10 @@ def test_complete_standalone_training_without_gui_or_motorcad(
         training_directory / "test.csv",
         make_frame(1, 20),
     )
+
+    zero_field = make_frame(1, 30)
+    zero_field["BMean_AirGap"] = 0.0
+    write_frame(training_directory / "zero_field.csv", zero_field)
 
     raw_path = tmp_path / "raw" / "RawModel.json"
 
@@ -182,7 +187,7 @@ def test_complete_standalone_training_without_gui_or_motorcad(
     save_raw_model(
         path=raw_path,
         model=source,
-        data=tensor_data,
+        data=combined_tensor_data if kind == "combined" else tensor_data,
         autoencoders=(trained_cnns if kind == "combined" else None),
     )
 
@@ -280,7 +285,6 @@ def test_complete_standalone_training_without_gui_or_motorcad(
     assert evaluation["channel_names"] == list(OUTPUT_NEURON_LIST)
     assert set(evaluation["splits"]) == {
         "train",
-        "validation",
         "test",
     }
 
@@ -322,7 +326,7 @@ def test_training_cli_selection_overrides_settings(
 def test_gui_failure_requests_cancellation_and_keeps_original_error(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    tensor_data: TrainValidationTestDataTensors,
+    tensor_data: TrainTestDataTensors,
 ) -> None:
     from src.modules.neuronal_networks.model_data_io.raw_model_loading import (
         load_raw_model,

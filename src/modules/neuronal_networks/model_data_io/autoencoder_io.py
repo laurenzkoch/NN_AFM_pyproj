@@ -222,11 +222,12 @@ def load_autoencoders(
 
         split_ids[split_name] = tuple(checked_ids)
 
-    if not {"train", "validation"}.issubset(split_ids):
-        raise ValueError("Training or validation machine IDs are missing.")
+    selection = "validation" if "validation" in split_ids else "test"
+    if not {"train", selection}.issubset(split_ids):
+        raise ValueError("Training or selection machine IDs are missing.")
 
-    if set(split_ids["train"]) & set(split_ids["validation"]):
-        raise ValueError("CNN training and validation machines overlap.")
+    if set(split_ids["train"]) & set(split_ids[selection]):
+        raise ValueError("CNN training and selection machines overlap.")
 
     raw_sources: object = raw.get("source_hashes")
 

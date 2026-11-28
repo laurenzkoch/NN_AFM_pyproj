@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
+import torch
 from torch import nn
 
 from src.config.config_mcad_parameters import AXIS_LIST
@@ -16,7 +17,7 @@ from src.modules.data_management.json_types import JSONValue
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
 from src.modules.neuronal_networks.data.pointwise import POINT_FEATURE_NAMES
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.model_data_io.autoencoder_io import (
     save_autoencoders,
@@ -80,14 +81,13 @@ def _autoencoder_description(
 
 def _describe_model(
     model: SurrogateModel | AutoencoderCollection,
-    data: TrainValidationTestDataTensors,
+    data: TrainTestDataTensors,
 ) -> dict[str, JSONValue]:
     channels: list[JSONValue] = []
 
     pointwise: bool = isinstance(model, SurrogateModel) and model.pointwise
-    feature_names: list[JSONValue] = [
-        name for name in (POINT_FEATURE_NAMES if pointwise else MACHINE_DEFINITION)
-    ]
+    feature_names: list[JSONValue] = []
+    feature_names.extend(POINT_FEATURE_NAMES if pointwise else MACHINE_DEFINITION)
 
     if isinstance(model, AutoencoderCollection):
         for name, autoencoder in zip(
@@ -143,7 +143,7 @@ def save_raw_model(
     *,
     path: Path,
     model: SurrogateModel | AutoencoderCollection,
-    data: TrainValidationTestDataTensors,
+    data: TrainTestDataTensors,
     autoencoders: AutoencoderCollection | None = None,
     seed: int = 42,
 ) -> None:
@@ -186,27 +186,27 @@ def save_raw_model(
             }
 
         with NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
             dir=path.parent,
             prefix=f".{path.name}.",
             suffix=".tmp",
             delete=False,
         ) as stream:
-            temporary_file_path: Path = Path(stream.name)
+            temporary_path = Path(stream.name)
 
-            temporary_path = temporary_file_path
+        if path.suffix.lower() == ".pt":
+            torch.save(payload, temporary_path)
+        else:
+            with temporary_path.open("w", encoding="utf-8") as stream:
+                json.dump(
+                    payload,
+                    stream,
+                    ensure_ascii=False,
+                    indent=2,
+                    allow_nan=False,
+                )
+                stream.write("\n")
 
-            json.dump(
-                payload,
-                stream,
-                ensure_ascii=False,
-                indent=2,
-                allow_nan=False,
-            )
-            stream.write("\n")
-
-        os.replace(temporary_file_path, path)
+        os.replace(temporary_path, path)
 
     except BaseException:
         if fixed_path is not None:

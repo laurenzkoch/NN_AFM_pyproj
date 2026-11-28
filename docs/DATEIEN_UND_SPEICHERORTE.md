@@ -13,17 +13,17 @@ Diese Seite ist die zentrale Referenz für produktive Artefakte.
 
 ## 1. Eingaben und Simulationsergebnisse
 
-| Datei / Muster | Ort | Erzeuger und Bedeutung |
-|---|---|---|
-| `base_first_data.mot` | `D:\MotorCAD` | Extern bereitgestelltes Basismodell; wird vom Projekt nicht erzeugt |
-| Motor-CAD-EXE | Pfad aus `PATH_MCAD_EXE` | Externe Installation; Hash geht in Simulationsmetadaten ein |
-| Externe Abhängigkeitsdateien | Einträge in `MCAD_DEPENDENCY_FILES` | Bei Konfiguration gehasht; Liste derzeit leer |
-| `Results_EMagnetic_simulation_...csv` | `data/MCAD_Results` oder explizites `csv_paths`-Ziel | `MCADSimulation.prepare_output()` / `prepare_result_csv()` legt Kopfzeile unmittelbar vor der jeweiligen Kombination an; danach Ergebniszeilen |
-| `<Dateiname>.csv.meta.json` | Neben der CSV | `write_metadata()` schreibt Version-2-Setup und Fingerprint; native Ergebnisse ohne `adoption` |
-| Adoptiertes Sidecar | Neben unveränderter Alt-CSV | API `adopt_legacy_csv(..., write=True)` oder `main_adopt_legacy_csv.py`; zusätzlich CSV-Hash, Begründung, UTC-Zeit und historische Setup-Annahme |
-| Private MOT-Kopie | `D:\MotorCAD\temp_files\simulation_run_<ID>\base_first_data_<zufall>\base_first_data.mot` | Laufordner durch Pipeline, privater Workerordner durch `create_temp_file_copy()`; Originaldateiname bleibt erhalten |
-| Weitere Motor-CAD-Artefakte | Gegebenenfalls im privaten MOT-Arbeitsordner | Von Motor-CAD erzeugt; kein vollständiges Verzeichnis aller externen Dateiformate durch Python garantiert |
-| Haupt-/Test-CSVs | `data/Training_data` | Bewusste Auswahl durch Benutzer; keine automatische Übergabe aus Simulation |
+| Datei / Muster                        | Ort                                                                                       | Erzeuger und Bedeutung                                                                                                                           |
+|---------------------------------------|-------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
+| `base_first_data.mot`                 | `D:\MotorCAD`                                                                             | Extern bereitgestelltes Basismodell; wird vom Projekt nicht erzeugt                                                                              |
+| Motor-CAD-EXE                         | Pfad aus `PATH_MCAD_EXE`                                                                  | Externe Installation; Hash geht in Simulationsmetadaten ein                                                                                      |
+| Externe Abhängigkeitsdateien          | Einträge in `MCAD_DEPENDENCY_FILES`                                                       | Bei Konfiguration gehasht; Liste derzeit leer                                                                                                    |
+| `Results_EMagnetic_simulation_...csv` | `data/MCAD_Results` oder explizites `csv_paths`-Ziel                                      | `MCADSimulation.prepare_output()` / `prepare_result_csv()` legt Kopfzeile unmittelbar vor der jeweiligen Kombination an; danach Ergebniszeilen   |
+| `<Dateiname>.csv.meta.json`           | Neben der CSV                                                                             | `write_metadata()` schreibt Version-2-Setup und Fingerprint; native Ergebnisse ohne `adoption`                                                   |
+| Adoptiertes Sidecar                   | Neben unveränderter Alt-CSV                                                               | API `adopt_legacy_csv(..., write=True)` oder `main_adopt_legacy_csv.py`; zusätzlich CSV-Hash, Begründung, UTC-Zeit und historische Setup-Annahme |
+| Private MOT-Kopie                     | `D:\MotorCAD\temp_files\simulation_run_<ID>\base_first_data_<zufall>\base_first_data.mot` | Laufordner durch Pipeline, privater Workerordner durch `create_temp_file_copy()`; Originaldateiname bleibt erhalten                              |
+| Weitere Motor-CAD-Artefakte           | Gegebenenfalls im privaten MOT-Arbeitsordner                                              | Von Motor-CAD erzeugt; kein vollständiges Verzeichnis aller externen Dateiformate durch Python garantiert                                        |
+| Haupt-/Test-CSVs                      | `data/Training_data`                                                                      | Bewusste Auswahl durch Benutzer; keine automatische Übergabe aus Simulation                                                                      |
 
 Ein Sidecar enthält aktuell Hashes von MOT und EXE, Integrationsversion, externe
 Abhängigkeitsrevision/-hashes, Spaltenreihenfolge und Speicherpräzision. **Es enthält
@@ -44,14 +44,14 @@ Muster:
 Results_EMagnetic_simulation_<B>_<L>_<MAP_SIZE[0]>_GenType-v2_<Datum_Zeit_Zone>_<ID>.csv
 ~~~
 
-| Bestandteil | Bedeutung |
-|---|---|
-| `B` | Grunddesignanzahl |
-| `L` | Anzahl gemeinsam gesampelter Lambda-Designs |
-| `MAP_SIZE[0]` | Größe der ersten Rasterachse; nicht Gesamtpunktzahl oder vollständige Rasterbeschreibung |
-| `GenType-v2` | Aktuell unterstützter Generator |
-| Datum, Zeit, `CET`/`CEST` | Jobnamenszeit in `Europe/Berlin` |
-| `ID` | Achtstellige Lauf-ID |
+| Bestandteil               | Bedeutung                                                                                |
+|---------------------------|------------------------------------------------------------------------------------------|
+| `B`                       | Grunddesignanzahl                                                                        |
+| `L`                       | Anzahl gemeinsam gesampelter Lambda-Designs                                              |
+| `MAP_SIZE[0]`             | Größe der ersten Rasterachse; nicht Gesamtpunktzahl oder vollständige Rasterbeschreibung |
+| `GenType-v2`              | Aktuell unterstützter Generator                                                          |
+| Datum, Zeit, `CET`/`CEST` | Jobnamenszeit in `Europe/Berlin`                                                         |
+| `ID`                      | Achtstellige Lauf-ID                                                                     |
 
 CSV-Format: UTF-8, Semikolon, Dezimalkomma, vier Nachkommastellen für Floatwerte.
 Die aktuelle Reihenfolge `CSV_PARAMETERS` umfasst 39 Spalten; vollständiges
@@ -66,11 +66,11 @@ Ziel, keine Archivunterordner.
 
 ## 2. Optimierungsstudien
 
-| Datei | Ort | Erzeuger und Inhalt |
-|---|---|---|
-| `study.journal` | `data/optimization/<Fingerprint>` | Optuna/`NNOptimizer`: Trialparameter, Architektur, Verluste, Kanal-/Verlustbereichsattribute und Studienkonfiguration |
-| Journal-Lockdatei, etwa `study.journal.lock` | Neben dem Journal | `JournalFileOpenLock` koordiniert gemeinsame Zugriffe |
-| Historisches `study.sqlite3` und Begleitdateien | Bestehende Studienordner | Frühere SQLite-Speicherung; keine automatische Übernahme in aktuelle Journals |
+| Datei                                           | Ort                               | Erzeuger und Inhalt                                                                                                   |
+|-------------------------------------------------|-----------------------------------|-----------------------------------------------------------------------------------------------------------------------|
+| `study.journal`                                 | `data/optimization/<Fingerprint>` | Optuna/`NNOptimizer`: Trialparameter, Architektur, Verluste, Kanal-/Verlustbereichsattribute und Studienkonfiguration |
+| Journal-Lockdatei, etwa `study.journal.lock`    | Neben dem Journal                 | `JournalFileOpenLock` koordiniert gemeinsame Zugriffe                                                                 |
+| Historisches `study.sqlite3` und Begleitdateien | Bestehende Studienordner          | Frühere SQLite-Speicherung; keine automatische Übernahme in aktuelle Journals                                         |
 
 Der Studienname ist der Fingerprint. Jeder Kanal erhält eine eigene Studie.
 `experiment_fingerprint` und `experiment_config` sind Studienattribute;
@@ -88,22 +88,22 @@ Dateiendungen belegen keine sichere Bereinigbarkeit.
 bildet die Kategorien und Dateinamen. `<Lauf>` ist
 `<JJJJMMTT_HHMMSS>_<achtstellige ID>`.
 
-| Variante | Modelldatei |
-|---|---|
-| Referenzmodell | `data/trained_nn/Reference_model/<Lauf>/SurrogateModel.pt` |
-| Kombimodell | `data/trained_nn/Combi_model/<Lauf>/SurrogateModel.pt` |
-| CNN-Sammlung | `data/trained_nn/AutoencoderCollections/<Lauf>/AutoencoderCollection.pt` |
+| Variante       | Modelldatei                                                              |
+|----------------|--------------------------------------------------------------------------|
+| Referenzmodell | `data/trained_nn/Reference_model/<Lauf>/SurrogateModel.pt`               |
+| Kombimodell    | `data/trained_nn/Combi_model/<Lauf>/SurrogateModel.pt`                   |
+| CNN-Sammlung   | `data/trained_nn/AutoencoderCollections/<Lauf>/AutoencoderCollection.pt` |
 
 Zusätzlich schreibt `main_optimize.py` im selben Lauf:
 
-| Datei | Erzeuger | Inhalt |
-|---|---|---|
-| `evaluation.pt` | `save_evaluation()` | Referenzen, Vorhersagen/Rekonstruktionen und Metriken je Datenteil, gebunden an Modellname und SHA-256 |
-| `result_plots/<Kanal>_prediction_vs_sim_ref-model.png` | `plot_prediction_results()` | Sieben Rasterdiagramme |
-| `result_plots/<Kanal>_prediction_vs_sim_ref-model.pdf` | `plot_prediction_results()` | Sieben Einzel-PDFs |
-| `result_plots/prediction_report.pdf` | `create_prediction_report()` | Ein A4-Querformatblatt mit sieben Diagrammen, Kennzahlen, Architekturen und Trainingsinformationen |
+| Datei                                                  | Erzeuger                     | Inhalt                                                                                                 |
+|--------------------------------------------------------|------------------------------|--------------------------------------------------------------------------------------------------------|
+| `evaluation.pt`                                        | `save_evaluation()`          | Referenzen, Vorhersagen/Rekonstruktionen und Metriken je Datenteil, gebunden an Modellname und SHA-256 |
+| `result_plots/<Kanal>_prediction_vs_sim_ref-model.png` | `plot_prediction_results()`  | Sechs Rasterdiagramme                                                                                 |
+| `result_plots/<Kanal>_prediction_vs_sim_ref-model.pdf` | `plot_prediction_results()`  | Sechs Einzel-PDFs                                                                                     |
+| `result_plots/prediction_report.pdf`                   | `create_prediction_report()` | Ein A4-Querformatblatt mit sechs Diagrammen, Kennzahlen, Architekturen und Trainingsinformationen     |
 
-Sieben Netze werden gemeinsam in einer Modelldatei gespeichert, nicht als sieben
+Sechs Netze werden gemeinsam in einer Modelldatei gespeichert, nicht als sechs
 separate Modelle. Modellbundle und Auswertung werden über temporäre Dateien
 im Zielordner atomar ersetzt. Nach normalem Schreiben bleibt keine zweite
 temporäre Modelldatei übrig. Ein späterer Fehler im Plotexport kann Modell und
@@ -111,11 +111,11 @@ Auswertung bereits vollständig hinterlassen.
 
 ### Format- und Herkunftsgrenzen
 
-| Artefakt | Aktuelles Format und wesentliche Inhalte |
-|---|---|
-| `SurrogateModel.pt` | Surrogatformat 2, `model_type="surrogate_model"`; individuelle MLP-Architekturen/-Gewichte, optionale CNN-Decoder, Features/Kanäle, Geometriegrenzen, Achsen, Zielskalierung, Split-IDs, Quellenhashes, Seed, Metriken, Trainingsdauern und ggf. CNN-Herkunft |
-| `AutoencoderCollection.pt` | Sammlungsformat 1, `model_type="autoencoder_collection"`; sieben CNN-Architekturen/-Gewichte, Achsen, Skalierung, Splits, Quellenhashes, Seed und Metriken |
-| `evaluation.pt` | Auswertungsformat 2; `evaluation_kind="prediction"` oder `"reconstruction"` und `value_scale="physical"` |
+| Artefakt                   | Aktuelles Format und wesentliche Inhalte                                                                                                                                                                                                                      |
+|----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `SurrogateModel.pt`        | Surrogatformat 2, `model_type="surrogate_model"`; individuelle MLP-Architekturen/-Gewichte, optionale CNN-Decoder, Features/Kanäle, Geometriegrenzen, Achsen, Zielskalierung, Split-IDs, Quellenhashes, Seed, Metriken, Trainingsdauern und ggf. CNN-Herkunft |
+| `AutoencoderCollection.pt` | Sammlungsformat 1, `model_type="autoencoder_collection"`; sechs CNN-Architekturen/-Gewichte, Achsen, Skalierung, Splits, Quellenhashes, Seed und Metriken                                                                                                    |
+| `evaluation.pt`            | Auswertungsformat 2; `evaluation_kind="prediction"` oder `"reconstruction"` und `value_scale="physical"`                                                                                                                                                      |
 
 Modelle werden auf CPU mit `weights_only=True` geladen und strukturell geprüft.
 Ein altes `surrogate.pt` mit Surrogatformat 1 ist kein aktuelles Format-2-Bundle.
@@ -126,7 +126,7 @@ keine Kompatibilität mit dem heutigen Code.
 Die Auswertung enthält für Training, Validierung und gegebenenfalls Test:
 
 - Maschinen-IDs und **normalisierte** Geometrieeingaben;
-- physikalisch skalierte Referenz- und Modellkennfelder mit Form `(N,S,Q,D,7)`;
+- physikalisch skalierte Referenz- und Modellkennfelder mit Form `(N,S,Q,D,6)`;
 - normalisierten MSE, R² je Kanal und Mittel sowie physikalischen MAE/MSE je Kanal.
 
 Dazu kommen Achsen, Feature-/Kanalnamen, Quellenhashes und Modellname/-hash.
@@ -142,28 +142,28 @@ Die Typen `EvaluationBundle` und `EvaluationSplit` sowie der Export liegen in
 neben die bereits vorhandene Modelldatei. Eine gleichnamige Auswertung wird ersetzt;
 die Modelldatei selbst darf deshalb nicht `evaluation.pt` heißen.
 
-| Feld im Bundle | Inhalt |
-|---|---|
-| `format_version` | `2` |
-| `evaluation_kind` | `"prediction"` für `SurrogateModel` (Referenz-/Kombimodell), `"reconstruction"` für `AutoencoderCollection` |
-| `value_scale` | `"physical"`, gilt für die beiden Kennfeldtensoren |
-| `model_filename`, `model_sha256` | Dateiname ohne Ordner und SHA-256 der vorhandenen Modelldatei |
-| `feature_names` | Liste aus `MACHINE_DEFINITION`, aktuell 14 Features |
-| `channel_names` | Liste aus `OUTPUT_NEURON_LIST`, aktuell sieben Kanäle |
-| `axis_names` | Liste aus `AXIS_LIST`: normierte Drehzahl, q-Stromdichte, d-Stromdichte |
-| `map_axes` | Achsenname → Liste von Float-Stützstellen; Längen müssen zu den Kennfeldern passen |
-| `source_hashes` | Kopie der Quellenhashes aus `data.source_hashes` |
-| `splits` | `train` und `validation`, zusätzlich `test` genau dann, wenn `data.test` vorhanden ist |
+| Feld im Bundle                   | Inhalt                                                                                                      |
+|----------------------------------|-------------------------------------------------------------------------------------------------------------|
+| `format_version`                 | `2`                                                                                                         |
+| `evaluation_kind`                | `"prediction"` für `SurrogateModel` (Referenz-/Kombimodell), `"reconstruction"` für `AutoencoderCollection` |
+| `value_scale`                    | `"physical"`, gilt für die beiden Kennfeldtensoren                                                          |
+| `model_filename`, `model_sha256` | Dateiname ohne Ordner und SHA-256 der vorhandenen Modelldatei                                               |
+| `feature_names`                  | Liste aus `MACHINE_DEFINITION`, aktuell 14 Features                                                         |
+| `channel_names`                  | Liste aus `OUTPUT_NEURON_LIST`, aktuell sechs Kanäle                                                       |
+| `axis_names`                     | Liste aus `AXIS_LIST`: normierte Drehzahl, q-Stromdichte, d-Stromdichte                                     |
+| `map_axes`                       | Achsenname → Liste von Float-Stützstellen; Längen müssen zu den Kennfeldern passen                          |
+| `source_hashes`                  | Kopie der Quellenhashes aus `data.source_hashes`                                                            |
+| `splits`                         | `train` und `validation`, zusätzlich `test` genau dann, wenn `data.test` vorhanden ist                      |
 
 Jeder Split enthält:
 
-| Feld | Typ / Form und Bedeutung |
-|---|---|
-| `machine_ids` | `tuple[str, ...]`, eine ID je Maschine in Tensorreihenfolge |
-| `geometry_inputs` | CPU-Tensor `(N,F)`, vom Gradienten getrennte Kopie der Eingaben mit ursprünglichem Datentyp; keine erneute Normalisierung im Export |
-| `prediction_physical` | CPU-Tensor `float64` ohne Gradienten, `(N,S,Q,D,C)`, Vorhersage bzw. Rekonstruktion in physikalischen Einheiten |
-| `reference_physical` | CPU-Tensor `float64` ohne Gradienten, gleiche Form, rückskalierte Referenz |
-| `metrics` | Die folgenden sechs Kennzahlen, jeweils für diesen Split |
+| Feld                  | Typ / Form und Bedeutung                                                                                                            |
+|-----------------------|-------------------------------------------------------------------------------------------------------------------------------------|
+| `machine_ids`         | `tuple[str, ...]`, eine ID je Maschine in Tensorreihenfolge                                                                         |
+| `geometry_inputs`     | CPU-Tensor `(N,F)`, vom Gradienten getrennte Kopie der Eingaben mit ursprünglichem Datentyp; keine erneute Normalisierung im Export |
+| `prediction_physical` | CPU-Tensor `float64` ohne Gradienten, `(N,S,Q,D,C)`, Vorhersage bzw. Rekonstruktion in physikalischen Einheiten                     |
+| `reference_physical`  | CPU-Tensor `float64` ohne Gradienten, gleiche Form, rückskalierte Referenz                                                          |
+| `metrics`             | Die folgenden sechs Kennzahlen, jeweils für diesen Split                                                                            |
 
 `F` ist die Featurezahl, `C` die Kanalzahl; `S`, `Q`, `D` sind die Achsenlängen
 in der Reihenfolge `axis_names`. Der Export setzt keine bestimmte Rastergröße voraus.
@@ -172,14 +172,15 @@ Beide Kennfelder werden kanalweise mit
 `physical = normalized * data.target_denominator + data.target_minimum` rückskaliert.
 Die Skalierungsparameter selbst sind im Modellbundle, nicht in `evaluation.pt` enthalten.
 
-| Metrikschlüssel | Berechnung |
-|---|---|
-| `mse_normalized` | Mittlerer quadratischer Fehler der normalisierten Werte über alle Maschinen, Rasterpunkte und Kanäle |
-| `r2_per_channel` | Liste mit `1 - Summe((Referenz - Modellwert)²) / Summe((Referenz - Referenzmittel)²)` je Kanal, über alle Maschinen und Rasterpunkte; `None` bei konstanter Referenz |
-| `r2_mean` | Ungewichtetes Mittel aller Kanal-R²; `None`, sobald ein Kanal undefiniert ist |
-| `mae_physical_per_channel` | Liste der mittleren absoluten Fehler je Kanal, in dessen physikalischer Einheit |
-| `mse_physical_per_channel` | Liste der mittleren quadratischen Fehler je Kanal, in dessen quadrierter Einheit |
-| `points_per_channel` | Anzahl `N * S * Q * D`; die Kanalzahl wird nicht mitgezählt |
+| Metrikschlüssel            | Berechnung                                                                                                                                                           |
+|----------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `mse_normalized`           | Mittlerer quadratischer Fehler der normalisierten Werte über alle Maschinen, Rasterpunkte und Kanäle                                                                 |
+| `r2_per_channel`           | Liste mit `1 - Summe((Referenz - Modellwert)²) / Summe((Referenz - Referenzmittel)²)` je Kanal, über alle Maschinen und Rasterpunkte; `None` bei konstanter Referenz |
+| `r2_mean`                  | Ungewichtetes Mittel aller Kanal-R²; `None`, sobald ein Kanal undefiniert ist                                                                                        |
+| `mae_physical_per_channel` | Liste der mittleren absoluten Fehler je Kanal, in dessen physikalischer Einheit                                                                                      |
+| `mse_physical_per_channel` | Liste der mittleren quadratischen Fehler je Kanal, in dessen quadrierter Einheit                                                                                     |
+| `points_per_channel`       | Anzahl `N * S * Q * D`; die Kanalzahl wird nicht mitgezählt                                                                                                          |
+| 'mare_percent_per_channel' | Mittlerer absoluter relativer Fehler in Prozent, mit max(abs(Referenz), 1e-4) |
 
 Die Kanalmetriken folgen `channel_names`. R² wird aus normalisierten Werten
 berechnet; die positive affine Rückskalierung ändert es mathematisch nicht.
@@ -213,7 +214,7 @@ werden einzeln atomar geschrieben, nicht als gemeinsame Transaktion.
 sich auf `data/trained_nn`, zum Beispiel `Reference_model/<Lauf>`. Absolute Ordner
 innerhalb dieses Wurzelpfads sind ebenfalls zulässig. Der Bericht liest den in
 `evaluation.pt` gespeicherten Modellnamen und prüft dessen SHA-256.
-Er verlangt Training/Validierung und genau sieben Kanäle.
+Die aktuelle Auswertung enthält Training und Test sowie sechs Ausgabekanäle.
 
 Benötigt werden kompatible Auswertung, Modell und Arial; Original-CSVs oder neues
 Training sind nicht erforderlich. Vorhandene Diagramme gleichen Namens werden
@@ -254,16 +255,16 @@ dienen zur Zuordnung.
 
 ## 5. Was nicht dauerhaft gespeichert wird
 
-| Objekt | Verbleib bzw. Einschränkung |
-|---|---|
+| Objekt                                       | Verbleib bzw. Einschränkung                                                                                              |
+|----------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|
 | Vollständiger `DataLoader`-/Trainingszustand | Arbeitsspeicher; `evaluation.pt` persistiert ausgewählte Eingaben/Kennfelder, keinen wiederaufnehmbaren Trainingszustand |
-| Berechnete Lambda-Spalten | Geometrietensoren enthalten Features; Original-CSV wird nicht umgeschrieben |
-| Jede Trainingsepoche und Optimizerzustand | Keine automatische History-CSV oder fortsetzbarer Epochencheckpoint |
-| Netzgewichte jedes Optuna-Trials | Keine dauerhafte Trial-Modelldatei |
-| `ChannelOptimizationResult` | Python-Ergebnis je Kanal; Architektur/Verlust zusätzlich aus Studie und `metrics.search_trials` ableitbar |
-| Vollständige Original-CSV/Python-Umgebung | Nicht als Kopie im Modellbundle |
-| `predict_raw_geometry()`-Ergebnis | Rückgabetensor, kein automatischer CSV-Export |
-| Separate `metrics.json` | Nicht erzeugt; Metriken in Bundles und Log |
+| Berechnete Lambda-Spalten                    | Geometrietensoren enthalten Features; Original-CSV wird nicht umgeschrieben                                              |
+| Jede Trainingsepoche und Optimizerzustand    | Keine automatische History-CSV oder fortsetzbarer Epochencheckpoint                                                      |
+| Netzgewichte jedes Optuna-Trials             | Keine dauerhafte Trial-Modelldatei                                                                                       |
+| `ChannelOptimizationResult`                  | Python-Ergebnis je Kanal; Architektur/Verlust zusätzlich aus Studie und `metrics.search_trials` ableitbar                |
+| Vollständige Original-CSV/Python-Umgebung    | Nicht als Kopie im Modellbundle                                                                                          |
+| `predict_raw_geometry()`-Ergebnis            | Rückgabetensor, kein automatischer CSV-Export                                                                            |
+| Separate `metrics.json`                      | Nicht erzeugt; Metriken in Bundles und Log                                                                               |
 
 ## 6. Hilfsdateien und Aufbewahrung
 

@@ -29,7 +29,6 @@ SETTINGS: RawTrainingSettings = RawTrainingSettings(
         weight_decay=0,
         num_epochs=2000,
         patience=50,
-        # loss_function="relative_squared",  # mse
     ),
 )
 

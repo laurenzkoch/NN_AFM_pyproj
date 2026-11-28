@@ -19,7 +19,7 @@ from src.modules.neuronal_networks.data.sources import (
 from tests.conftest import make_frame, write_frame
 
 
-def test_training_files_are_merged_before_validation_split(
+def test_training_files_are_merged_without_splitting(
     tmp_path: Path,
 ) -> None:
     first = make_frame(3, 0)
@@ -48,8 +48,7 @@ def test_training_files_are_merged_before_validation_split(
         sources.test,
     )
 
-    assert data.train.geometry_tensor.shape[0] == 5
-    assert data.validation.geometry_tensor.shape[0] == 1
+    assert data.train.geometry_tensor.shape[0] == 6
 
     assert data.test is not None
     assert data.test.geometry_tensor.shape[0] == 2
@@ -71,11 +70,12 @@ def test_training_files_are_merged_before_validation_split(
         ),
     )
 
+    write_frame(reference_directory / "test.csv", make_frame(2, 20))
     reference = DataLoader(reference_directory).load("combined.csv")
 
     for actual_split, expected_split in (
         (data.train, reference.train),
-        (data.validation, reference.validation),
+        (data.test, reference.test),
     ):
         torch.testing.assert_close(
             actual_split.geometry_tensor,
@@ -87,10 +87,7 @@ def test_training_files_are_merged_before_validation_split(
         )
 
     assert data.split_machine_ids["train"] == reference.split_machine_ids["train"]
-    assert (
-        data.split_machine_ids["validation"]
-        == reference.split_machine_ids["validation"]
-    )
+    assert data.split_machine_ids["test"] == reference.split_machine_ids["test"]
 
     torch.testing.assert_close(
         data.target_minimum,
@@ -204,6 +201,8 @@ def test_duplicate_training_machines_are_rejected(
         make_frame(3),
     )
 
+    write_frame(tmp_path / "test.csv", make_frame(1, 20))
+
     with pytest.raises(
         ValueError,
         match="Duplicate machines",
@@ -211,7 +210,7 @@ def test_duplicate_training_machines_are_rejected(
         DataLoader(tmp_path).load_many(("first.csv", "second.csv"))
 
 
-def test_all_csvs_can_be_training_sources(
+def test_discovery_requires_at_least_one_test_csv(
     tmp_path: Path,
 ) -> None:
     write_frame(
@@ -223,16 +222,11 @@ def test_all_csvs_can_be_training_sources(
         make_frame(3, 3),
     )
 
-    sources = select_dataset_sources(
-        tmp_path,
-        ("first.csv", "second.csv"),
-    )
-
-    assert sources.test == ()
-
-    data = DataLoader(tmp_path).load_many(sources.training)
-
-    assert data.test is None
+    with pytest.raises(ValueError, match="No test CSV found"):
+        select_dataset_sources(
+            tmp_path,
+            ("first.csv", "second.csv"),
+        )
 
 
 @pytest.mark.parametrize(

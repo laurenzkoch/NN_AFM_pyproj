@@ -10,17 +10,15 @@ from matplotlib.transforms import Bbox
 from numpy.typing import NDArray
 from torch import Tensor
 
+from src.config.result_channels import RESULT_CHANNELS
 from src.modules.data_management.json_types import JSONValue
-from src.modules.neuronal_networks.evaluation.export import EvaluationBundle
+from src.modules.neuronal_networks.evaluation.export import (
+    EvaluationBundle,
+    EvaluationSplit,
+)
 
 CHANNEL_LABELS: dict[str, tuple[str, str]] = {
-    "ShaftTorque": ("Drehmoment", "Nm"),
-    "SystemEfficiency": ("Systemwirkungsgrad", "%"),
-    "BMean_AirGap": ("Mittlere Luftspaltflussdichte", "T"),
-    "ConductorLoss": ("Wicklungsverluste", "W"),
-    "MagnetLoss": ("Magnetverluste", "W"),
-    "StatorIronLoss_Total": ("Statoreisenverluste", "W"),
-    "RotorIronLoss_Total": ("Rotoreisenverluste", "W"),
+    channel.name: (channel.label, channel.unit) for channel in RESULT_CHANNELS
 }
 
 PREDICTION_STYLE: dict[str, object] = {
@@ -86,7 +84,7 @@ def format_channel_metric(
 
 @dataclass(frozen=True)
 class DatasetStyle:
-    split_name: Literal["train", "validation", "test"]
+    split_name: Literal["train", "test"]
     label: str
     color: str
     marker: str
@@ -96,28 +94,20 @@ class DatasetStyle:
 
 DATASET_STYLES: tuple[DatasetStyle, ...] = (
     DatasetStyle(
+        split_name="train",
+        label="Training",
+        color="#0065bd",
+        marker="o",
+        alpha=0.30,
+        marker_size=10.0,
+    ),
+    DatasetStyle(
         split_name="test",
         label="Test",
         color="#e37222",
         marker="s",
         alpha=0.65,
         marker_size=18.0,
-    ),
-    DatasetStyle(
-        split_name="validation",
-        label="Validation",
-        color="#0065bd",
-        marker="^",
-        alpha=0.65,
-        marker_size=18.0,
-    ),
-    DatasetStyle(
-        split_name="train",
-        label="Training",
-        color="#999999",
-        marker="o",
-        alpha=0.30,
-        marker_size=10.0,
     ),
 )
 
@@ -160,9 +150,8 @@ def draw_prediction_axis(
         ]
     ] = []
 
-    for required_split in ("train", "validation"):
-        if required_split not in evaluation["splits"]:
-            raise ValueError(f"Required split is missing: {required_split}")
+    if "train" not in evaluation["splits"]:
+        raise ValueError("Evaluation requires training data.")
 
     for style in DATASET_STYLES:
         split = evaluation["splits"].get(style.split_name)
@@ -265,6 +254,17 @@ def draw_prediction_axis(
         )
 
 
+def _format_max_absolute_error(split: EvaluationSplit, channel_index: int) -> str:
+    metric_name = "maxae_physical_per_channel"
+    if metric_name in split["metrics"]:
+        return format_channel_metric(split["metrics"], metric_name, channel_index)
+
+    prediction = split["prediction_physical"][..., channel_index]
+    reference = split["reference_physical"][..., channel_index]
+    max_error = (prediction - reference).abs().amax().item()
+    return f"{max_error:.3g}"
+
+
 def draw_channel_metrics(
     ax: Axes,
     evaluation: EvaluationBundle,
@@ -282,11 +282,7 @@ def draw_channel_metrics(
         split = evaluation["splits"].get(style.split_name)
 
         if split is None:
-            rows.append(
-                [style.label, "—", "—", "—"]
-                if include_mean
-                else [style.label, "—", "—"]
-            )
+            rows.append([style.label, *(["—"] * (4 if include_mean else 3))])
             continue
 
         metrics: dict[str, JSONValue] = split["metrics"]
@@ -309,17 +305,18 @@ def draw_channel_metrics(
                 channel_index,
             )
         )
+        row.append(_format_max_absolute_error(split, channel_index))
         rows.append(row)
 
-    headers: list[str] = ["Datensatz", "R²"]
+    headers: list[str] = ["Data set", "R²"]
 
     if include_mean:
         headers.append("R² mean")
 
-    headers.append(f"MAE / {unit}")
+    headers.extend((f"MAE / {unit}", f"MaxAE / {unit}"))
 
     widths: list[float] = (
-        [0.30, 0.19, 0.23, 0.28] if include_mean else [0.44, 0.23, 0.33]
+        [0.24, 0.13, 0.18, 0.20, 0.25] if include_mean else [0.34, 0.15, 0.22, 0.29]
     )
 
     table: Table = create_table(

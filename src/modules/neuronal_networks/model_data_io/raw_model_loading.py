@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import torch
+
 from src.config.config_mcad_parameters import AXIS_LIST
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
@@ -167,8 +169,12 @@ def _fixed_reference(
 
 
 def load_raw_model(path: Path) -> RawModelArchitecture:
-    with path.open(encoding="utf-8") as stream:
-        raw: object = json.load(stream)
+    raw: object
+    if path.suffix.lower() == ".pt":
+        raw = torch.load(path, map_location="cpu", weights_only=True)
+    else:
+        with path.open(encoding="utf-8") as stream:
+            raw = json.load(stream)
 
     payload = _object(
         raw,

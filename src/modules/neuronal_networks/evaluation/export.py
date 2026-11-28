@@ -2,7 +2,7 @@ import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 import torch
 from torch import Tensor
@@ -14,10 +14,11 @@ from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.data_management.hashing import file_sha256
 from src.modules.data_management.json_types import JSONValue
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
+from src.modules.geometry.parameter_schema import GEOMETRY_INPUT_COLUMNS
 from src.modules.neuronal_networks.data.pointwise import MapAxes
 from src.modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.evaluation.metrics import (
     R2Report,
@@ -35,6 +36,7 @@ from src.modules.neuronal_networks.models.surrogate import SurrogateModel
 class EvaluationSplit(TypedDict):
     machine_ids: tuple[str, ...]
     geometry_inputs: Tensor
+    physical_geometry: NotRequired[Tensor]
     prediction_physical: Tensor
     reference_physical: Tensor
     metrics: dict[str, JSONValue]
@@ -49,12 +51,13 @@ class EvaluationBundle(TypedDict):
     model_sha256: str
 
     feature_names: list[str]
+    physical_geometry_columns: NotRequired[list[str]]
     channel_names: list[str]
     axis_names: list[str]
     map_axes: Mapping[str, Sequence[float]]
 
     source_hashes: dict[str, str]
-    splits: dict[Literal["train", "validation", "test"], EvaluationSplit]
+    splits: dict[Literal["train", "test"], EvaluationSplit]
 
 
 @torch.no_grad()
@@ -78,7 +81,7 @@ def _build_evaluation_split(
 
     if reference.ndim != 5:
         raise ValueError(
-            "Expected map_reference_validation shape [machines, speed, d, q, channels]."
+            "Expected map_reference_test shape [machines, speed, d, q, channels]."
         )
 
     if (
@@ -115,7 +118,7 @@ def _build_evaluation_split(
         )
 
     if prediction.shape != reference.shape:
-        raise ValueError("Prediction and map_reference_validation shapes must match.")
+        raise ValueError("Prediction and map_reference_test shapes must match.")
 
     for tensor in (geometry, reference, prediction, offset, scale):
         if not bool(torch.isfinite(tensor).all().item()):
@@ -141,25 +144,29 @@ def _build_evaluation_split(
         "r2_per_channel": list(r2.per_channel),
         "mae_physical_per_channel": (physical_errors.abs().mean(dim=0).tolist()),
         "mse_physical_per_channel": (physical_errors.square().mean(dim=0).tolist()),
+        "maxae_physical_per_channel": physical_errors.abs().amax(dim=0).tolist(),
         "points_per_channel": normalized_errors.shape[0],
     }
 
-    return {
+    split: EvaluationSplit = {
         "machine_ids": machine_ids,
         "geometry_inputs": geometry,
         "prediction_physical": prediction_physical,
         "reference_physical": reference_physical,
         "metrics": metrics,
     }
+    if data.physical_geometry is not None:
+        split["physical_geometry"] = data.physical_geometry.detach().cpu().clone()
+    return split
 
 
 def save_evaluation(
     model_path: Path,
     model: SurrogateModel | AutoencoderCollection,
-    data: TrainValidationTestDataTensors,
+    data: TrainTestDataTensors,
 ) -> Path:
     if isinstance(model, AutoencoderCollection):
-        model.validate_compatible(data)
+        model.validate_compatible(data, evaluating_collection=True)
 
     if not model_path.is_file():
         raise FileNotFoundError(f"Model file not found: {model_path}")
@@ -171,7 +178,7 @@ def save_evaluation(
     model_hash: str = file_sha256(model_path)
 
     splits: dict[
-        Literal["train", "validation", "test"],
+        Literal["train", "test"],
         EvaluationSplit,
     ] = {
         "train": _build_evaluation_split(
@@ -182,25 +189,15 @@ def save_evaluation(
             denominator=data.target_denominator,
             map_axes=data.map_axes,
         ),
-        "validation": _build_evaluation_split(
-            model=model,
-            data=data.validation,
-            machine_ids=data.split_machine_ids["validation"],
-            minimum=data.target_minimum,
-            denominator=data.target_denominator,
-            map_axes=data.map_axes,
-        ),
-    }
-
-    if data.test is not None:
-        splits["test"] = _build_evaluation_split(
+        "test": _build_evaluation_split(
             model=model,
             data=data.test,
             machine_ids=data.split_machine_ids["test"],
             minimum=data.target_minimum,
             denominator=data.target_denominator,
             map_axes=data.map_axes,
-        )
+        ),
+    }
 
     axis_names: list[str] = list(AXIS_LIST)
     if len(axis_names) != 3:
@@ -227,6 +224,7 @@ def save_evaluation(
         "model_filename": model_path.name,
         "model_sha256": model_hash,
         "feature_names": list(MACHINE_DEFINITION),
+        "physical_geometry_columns": list(GEOMETRY_INPUT_COLUMNS),
         "channel_names": list(OUTPUT_NEURON_LIST),
         "axis_names": axis_names,
         "map_axes": map_axes,

@@ -5,6 +5,7 @@ import logging
 import math
 import sys
 from collections.abc import Generator
+from dataclasses import replace
 from multiprocessing import get_context
 from multiprocessing.queues import Queue as ProcessQueue
 from pathlib import Path
@@ -81,7 +82,7 @@ from src.modules.geometry.feature_schema import MACHINE_DEFINITION
 from src.modules.neuronal_networks.data.loading import DataLoader
 from src.modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.runtime.events import PipelineEvent
 
@@ -216,14 +217,13 @@ def write_frame(path: Path, frame: pd.DataFrame) -> None:
 
 
 @pytest.fixture
-def tensor_data() -> TrainValidationTestDataTensors:
+def tensor_data() -> TrainTestDataTensors:
     generator = torch.Generator().manual_seed(123)
     geometry = torch.rand((6, len(MACHINE_DEFINITION)), generator=generator)
     maps = torch.rand((6, *MAP_SIZE, len(OUTPUT_NEURON_LIST)), generator=generator)
-    return TrainValidationTestDataTensors(
+    return TrainTestDataTensors(
         train=MachineDataTensor(geometry[:5].clone(), maps[:5].clone()),
-        validation=MachineDataTensor(geometry[5:].clone(), maps[5:].clone()),
-        test=None,
+        test=MachineDataTensor(geometry[5:].clone(), maps[5:].clone()),
         map_axes={
             name: axis.copy()
             for name, axis in DataLoader(Path("unused")).map_axes.items()
@@ -232,16 +232,38 @@ def tensor_data() -> TrainValidationTestDataTensors:
         target_denominator=torch.ones(len(OUTPUT_NEURON_LIST)),
         split_machine_ids={
             "train": tuple(f"train-{i}" for i in range(5)),
-            "validation": ("validation-0",),
-            "test": (),
+            "test": ("test-0",),
         },
         source_hashes={"synthetic.csv": "a" * 64},
     )
 
 
 @pytest.fixture
+def combined_tensor_data(
+    tensor_data: TrainTestDataTensors,
+) -> TrainTestDataTensors:
+    generator = torch.Generator().manual_seed(456)
+    geometry = tensor_data.train.geometry_tensor
+    maps = tensor_data.train.map_tensor
+
+    return replace(
+        tensor_data,
+        train=MachineDataTensor(
+            geometry_tensor=torch.rand(geometry.shape, generator=generator),
+            map_tensor=torch.rand(maps.shape, generator=generator),
+        ),
+        split_machine_ids={
+            "train": tuple(
+                f"combined-train-{index}" for index in range(geometry.shape[0])
+            ),
+            "test": tensor_data.split_machine_ids["test"],
+        },
+    )
+
+
+@pytest.fixture
 def trained_cnns(
-    tensor_data: TrainValidationTestDataTensors,
+    tensor_data: TrainTestDataTensors,
 ) -> AutoencoderCollection:
     from src.modules.neuronal_networks.models.autoencoder import (
         Conv3dAutoencoder,
@@ -264,7 +286,7 @@ def trained_cnns(
         for _ in OUTPUT_NEURON_LIST
     )
 
-    return AutoencoderCollectionTrainer(
+    collection = AutoencoderCollectionTrainer(
         NNTrainer(
             num_epochs=2,
             patience=1,
@@ -274,3 +296,10 @@ def trained_cnns(
         tensor_data,
         copy_models=False,
     )
+
+    collection.split_machine_ids = {
+        "train": tensor_data.split_machine_ids["train"],
+        "validation": ("legacy-validation-0",),
+        "test": (),
+    }
+    return collection

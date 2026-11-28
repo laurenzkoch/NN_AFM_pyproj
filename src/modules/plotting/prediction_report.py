@@ -9,7 +9,6 @@ import torch
 from matplotlib import pyplot as plt
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
-from matplotlib.font_manager import FontProperties, findfont
 from matplotlib.gridspec import SubplotSpec
 from matplotlib.table import Table
 from matplotlib.table import table as create_table
@@ -39,6 +38,7 @@ from src.modules.neuronal_networks.models.variants import (
     ModelVariant,
     model_display_name,
 )
+from src.modules.plotting.fonts import require_arial
 from src.modules.plotting.prediction_base import (
     CHANNEL_LABELS,
     DATASET_STYLES,
@@ -53,7 +53,7 @@ type ReportCheckpoint = SurrogateCheckpointV2 | AutoencoderCollectionCheckpoint
 logger = logging.getLogger(__name__)
 
 
-def _load_report_data(
+def load_prediction_report_data(
     model_folder: str | Path,
 ) -> tuple[Path, EvaluationBundle]:
     model_directory: Path = resolve_model_directory(model_folder)
@@ -68,22 +68,20 @@ def _load_report_data(
             evaluation_path,
             map_location="cpu",
             weights_only=True,
+            mmap=True,
         ),
     )
 
     if evaluation["channel_names"] != list(OUTPUT_NEURON_LIST):
         raise ValueError("Evaluation channels differ from the configured NN outputs.")
 
-    for split_name in ("train", "validation"):
-        if split_name not in evaluation["splits"]:
-            raise ValueError(f"Required evaluation split is missing: {split_name}")
+    if "train" not in evaluation["splits"]:
+        raise ValueError("Evaluation requires training data.")
 
-    output_path: Path = model_directory / "result_plots" / "prediction_report.pdf"
-
-    return output_path, evaluation
+    return model_directory, evaluation
 
 
-def _load_report_checkpoint(
+def load_prediction_report_checkpoint(
     model_folder: str | Path,
     evaluation: EvaluationBundle,
 ) -> ReportCheckpoint:
@@ -149,7 +147,7 @@ def _load_report_checkpoint(
     return cast(ReportCheckpoint, raw)
 
 
-def _report_model_variant(checkpoint: ReportCheckpoint) -> ModelVariant:
+def report_model_variant(checkpoint: ReportCheckpoint) -> ModelVariant:
     if checkpoint["model_type"] == "autoencoder_collection":
         return "autoencoders"
 
@@ -183,7 +181,7 @@ def _create_report_page(
         nrows=1 + plot_rows,
         ncols=plot_columns + 1,
         height_ratios=(
-            0.65,
+            0.8,
             *(2.5 for _ in range(plot_rows)),
         ),
         hspace=0.12,
@@ -199,7 +197,7 @@ def _create_report_page(
     summary_ax: Axes = fig.add_subplot(grid[0, :])
     summary_ax.set_axis_off()
     summary_ax.set_title(
-        f"Modell: {model_name}",
+        f"Modell: {model_name}\nMaxAE: maximum absolute error per channel and data set",
         fontsize=10,
         fontweight="normal",
     )
@@ -210,7 +208,7 @@ def _create_report_page(
         split = evaluation["splits"].get(style.split_name)
 
         if split is None:
-            summary_rows.append([style.label, "nicht vorhanden", "—"])
+            summary_rows.append([style.label, "not available", "—"])
             continue
 
         machine_count: int = len(split["machine_ids"])
@@ -222,9 +220,9 @@ def _create_report_page(
         ax=summary_ax,
         cellText=summary_rows,
         colLabels=[
-            "Datensatz",
-            "Maschinen",
-            f"R² mean · {channel_count} Kanäle",
+            "Data set",
+            "Machines",
+            f"R² mean · {channel_count} Channels",
         ],
         colWidths=[0.28, 0.22, 0.50],
         cellLoc="center",
@@ -382,7 +380,7 @@ def _format_training_duration(value: float | None) -> str:
     duration: float | None = checked_training_duration(value)
 
     if duration is None:
-        return "unbekannt / unvollständig"
+        return "unknown / incomplete"
 
     if duration < 60:
         return f"{duration:.2f} s"
@@ -399,7 +397,7 @@ def _training_settings_lines(
 ) -> list[str]:
     """Describe training settings compactly using two lines."""
     if settings is None:
-        return [f"{label}: Trainingssettings nicht gespeichert"]
+        return [f"{label}: Training settings not saved"]
 
     if not isinstance(settings, dict):
         raise TypeError("Training settings must contain a dictionary.")
@@ -482,8 +480,8 @@ def _build_model_information(
 
         total_duration = checkpoint["training_duration_seconds"]
 
-    lines.insert(1, f"Aktivierung: {activation}")
-    lines.append(f"Σ Trainingszeit: {_format_training_duration(total_duration)}")
+    lines.insert(1, f"Activation: {activation}")
+    lines.append(f"Σ Training time: {_format_training_duration(total_duration)}")
 
     return "\n".join(lines)
 
@@ -491,18 +489,18 @@ def _build_model_information(
 @mpl.rc_context(rc={**PREDICTION_STYLE, "savefig.bbox": None})
 def create_prediction_report(model_folder: str | Path) -> Path:
     """Save a single-page PDF report containing all configured output channels."""
-    findfont(
-        FontProperties(family="Arial"),
-        fallback_to_default=False,
-    )
+    require_arial()
 
     output_path: Path
     evaluation: EvaluationBundle
-    output_path, evaluation = _load_report_data(model_folder)
-    checkpoint: ReportCheckpoint = _load_report_checkpoint(
+    model_directory, evaluation = load_prediction_report_data(model_folder)
+    checkpoint: ReportCheckpoint = load_prediction_report_checkpoint(
         model_folder,
         evaluation,
     )
+    variant = report_model_variant(checkpoint)
+    machine_count = len(evaluation["splits"]["train"]["machine_ids"])
+    output_path = model_directory / f"prediction_report_{variant}_{machine_count}.pdf"
     model_information: str = _build_model_information(checkpoint)
 
     fig: Figure
@@ -510,8 +508,8 @@ def create_prediction_report(model_folder: str | Path) -> Path:
     legend_ax: Axes
     fig, panel_specs, legend_ax = _create_report_page(
         evaluation,
-        output_path.parent.parent.name,
-        model_display_name(_report_model_variant(checkpoint)),
+        model_directory.name,
+        model_display_name(variant),
     )
 
     try:
@@ -543,7 +541,7 @@ def create_prediction_report(model_folder: str | Path) -> Path:
         legend_ax.text(
             0.0,
             0.62,
-            "Modell und Training",
+            "Model and training",
             transform=legend_ax.transAxes,
             fontsize=10,
             fontweight="bold",
@@ -569,7 +567,7 @@ def create_prediction_report(model_folder: str | Path) -> Path:
             dpi=300,
             facecolor="white",
             metadata={
-                "Title": "Bewertung des Ersatzmodells",
+                "Title": "Assessment of the replacement model",
                 "Subject": str(model_folder),
             },
         )

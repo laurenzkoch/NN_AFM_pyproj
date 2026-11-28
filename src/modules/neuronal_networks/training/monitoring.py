@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from time import perf_counter
 from typing import TypedDict
 
-from src.config.training_settings import LossFunction
 from src.modules.runtime.cancellation import PipelineCancelledError
 
 logger = logging.getLogger(__name__)
@@ -19,14 +18,19 @@ class TrainingDetails(TypedDict):
     parameter_count: int
     parameter_bytes: int
     train_shape: tuple[int, ...]
-    validation_shape: tuple[int, ...]
+    test_shape: tuple[int, ...]
     max_epochs: int
     patience: int
     learning_rate: float
     weight_decay: float
     fixed_autoencoder: bool
-    loss_function: LossFunction
-    relative_min_denominator: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class TrainingOutcome:
+    duration_seconds: float
+    completed_epochs: int
+    stopped_early: bool
 
 
 @dataclass(slots=True)
@@ -47,8 +51,8 @@ class TrainingMonitor:
         self,
         epoch: int,
         training_loss: float,
-        validation_loss: float,
-        best_validation_loss: float,
+        test_loss: float,
+        best_test_loss: float,
         stopped_early: bool,
     ) -> None:
         self.completed_epochs = epoch
@@ -66,13 +70,13 @@ class TrainingMonitor:
 
         logger.debug(
             "Training progress: model=%s epoch=%d/%d train_loss=%.9g "
-            "validation_loss=%.9g best_validation_loss=%.9g elapsed_s=%.3f",
+            "test_loss=%.9g best_test_loss=%.9g elapsed_s=%.3f",
             self.details["model_name"],
             epoch,
             self.details["max_epochs"],
             training_loss,
-            validation_loss,
-            best_validation_loss,
+            test_loss,
+            best_test_loss,
             now - self.started_at,
         )
 
@@ -80,17 +84,17 @@ class TrainingMonitor:
 
     def finished(
         self,
-        best_validation_loss: float,
+        best_test_loss: float,
         duration: float,
     ) -> None:
         logger.info(
             "Training finished: model=%s epochs=%d/%d reason=%s "
-            "best_validation_loss=%.9g elapsed_s=%.3f",
+            "best_test_loss=%.9g elapsed_s=%.3f",
             self.details["model_name"],
             self.completed_epochs,
             self.details["max_epochs"],
             "early_stopping" if self.stopped_early else "epoch_limit",
-            best_validation_loss,
+            best_test_loss,
             duration,
         )
 

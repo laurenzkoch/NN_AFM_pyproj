@@ -1,5 +1,4 @@
 import argparse
-import json
 import logging
 from collections.abc import Sequence
 from pathlib import Path
@@ -11,7 +10,7 @@ from src.config.config_logging import configure_application_logging
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.config.config_paths import PATH_TRAINING_DATA
 from src.config.optimization_settings import OptimizationSettings
-from src.config.training_settings import LossFunction
+from src.modules.application.final_training_export import FinalTrainingExport
 from src.modules.data_management.json_types import JSONValue
 from src.modules.neuronal_networks.data.sources import (
     DatasetSources,
@@ -19,38 +18,29 @@ from src.modules.neuronal_networks.data.sources import (
     select_dataset_sources,
 )
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
-)
-from src.modules.neuronal_networks.evaluation.export import (
-    save_evaluation,
-)
-from src.modules.neuronal_networks.evaluation.prediction import (
-    evaluate_surrogate,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.model_data_io.autoencoder_io import (
     load_autoencoders,
-    save_autoencoders,
-)
-from src.modules.neuronal_networks.model_data_io.model_io import (
-    save_bundle,
 )
 from src.modules.neuronal_networks.model_data_io.model_paths import (
+    ModelCategory,
     make_model_path,
-)
-from src.modules.neuronal_networks.model_data_io.raw_model_export import (
-    save_raw_model,
 )
 from src.modules.neuronal_networks.models.autoencoder_collection import (
     AutoencoderCollection,
 )
 from src.modules.neuronal_networks.models.surrogate import SurrogateModel
+from src.modules.neuronal_networks.models.variants import ModelVariant
 from src.modules.neuronal_networks.optimization.optimization_pipline import (
     OptimizationPipline,
 )
 from src.modules.neuronal_networks.optimization.optimization_types import (
+    ChannelOptimizationResult,
     NetworkSearchSpace,
     NetworkType,
 )
+from src.modules.neuronal_networks.training.monitoring import TrainingOutcome
 from src.modules.runtime.cancellation import PipelineCancelledError
 
 logger = logging.getLogger(__name__)
@@ -69,7 +59,6 @@ class OptimizationArguments(argparse.Namespace):
     resume_study: list[tuple[str, str]] | None
     workers: int
     point_batch_size: int | None
-    loss_function: LossFunction
 
 
 class TrainingConfig(TypedDict):
@@ -77,14 +66,13 @@ class TrainingConfig(TypedDict):
     weight_decay: float
     num_epochs: int
     patience: int
-    loss_function: LossFunction
 
 
 def _search_metrics(
-    pipeline: OptimizationPipline,
+    results: tuple[ChannelOptimizationResult, ...],
 ) -> list[JSONValue]:
     entries: list[JSONValue] = []
-    for result in pipeline.optimization_results:
+    for result in results:
         layers: list[int] = [value for value in result.architecture.layers]
 
         entry: dict[str, JSONValue] = {
@@ -93,7 +81,7 @@ def _search_metrics(
             "layers": layers,
             "latent_dim": result.architecture.latent_dim,
             "trial_number": result.trial_number,
-            "validation_loss": result.validation_loss,
+            "test_loss": result.test_loss,
         }
         entries.append(entry)
 
@@ -169,12 +157,6 @@ def run_optimization(
         default=settings.worker_timeout_seconds,
     )
     parser.add_argument(
-        "--loss-function",
-        choices=("mse", "relative_squared"),
-        default=settings.training.loss_function,
-        help="Loss used for training, early stopping and trial ranking.",
-    )
-    parser.add_argument(
         "--network-type",
         choices=("MLP", "CNN"),
         default=settings.network_type,
@@ -247,6 +229,10 @@ def run_optimization(
         resume_studies[channel] = study_name
 
     configure_application_logging()
+
+    from src.modules.plotting.fonts import require_arial
+
+    require_arial()
     logging.getLogger("fontTools.subset").setLevel(logging.WARNING)
     optuna.logging.disable_default_handler()
     optuna.logging.enable_propagation()
@@ -272,7 +258,7 @@ def run_optimization(
     test_filenames: tuple[str, ...] = selected_sources.test
 
     logger.info(
-        "Training/validation sources (%d): %s",
+        "Training sources (%d): %s",
         len(selected_sources.training),
         ", ".join(selected_sources.training),
     )
@@ -287,7 +273,6 @@ def run_optimization(
         "weight_decay": settings.training.weight_decay,
         "num_epochs": settings.training.num_epochs,
         "patience": settings.training.patience,
-        "loss_function": args.loss_function,
     }
 
     search_space: NetworkSearchSpace = NetworkSearchSpace(
@@ -317,131 +302,78 @@ def run_optimization(
         **training,
     )
 
-    test_filenames = tuple(
-        name for name in selected_sources.test if name in pipeline.data.source_hashes
-    )
-
-    selected_sources = DatasetSources(
-        training=selected_sources.training,
-        test=test_filenames,
-    )
-
+    selected_sources = selected_sources.retain_loaded(pipeline.data.source_hashes)
     logger.info(
-        "Independent test sources retained (%d): %s",
-        len(test_filenames),
-        ", ".join(test_filenames) or "none",
+        "Dataset sources used: training=%s test=%s",
+        selected_sources.training,
+        selected_sources.test,
     )
 
-    try:
-        trained: SurrogateModel | AutoencoderCollection = pipeline.start()
-    except PipelineCancelledError:
-        return
+    category: ModelCategory
+    variant: ModelVariant
+    if args.network_type == "CNN":
+        category, variant = "AutoencoderCollections", "autoencoders"
+    elif args.point_batch_size is not None:
+        category, variant = "Reference_model_pointwise", "reference_point"
+    elif autoencoders is not None:
+        category, variant = "Combi_model", "combi"
+    else:
+        category, variant = "Reference_model", "reference_map"
 
-    data: TrainValidationTestDataTensors = pipeline.data
-
-    metrics: dict[str, JSONValue] = {
+    exporter = FinalTrainingExport(
+        root_model_path=make_model_path(category),
+        seed=args.seed,
+        autoencoders=autoencoders,
+        autoencoder_seed=cnn_seed,
+    )
+    metadata: dict[str, JSONValue] = {
         "training_csvs": [name for name in selected_sources.training],
+        "training_csvs_role": "candidate_pool",
         "test_csvs": [name for name in selected_sources.test],
-        "search_trials": _search_metrics(pipeline),
         "training_config": {
             "learning_rate": training["learning_rate"],
             "weight_decay": training["weight_decay"],
             "num_epochs": training["num_epochs"],
             "patience": training["patience"],
-            "loss_function": training["loss_function"],
         },
     }
-
     if args.point_batch_size is not None:
-        metrics["point_batch_size"] = args.point_batch_size
+        metadata["point_batch_size"] = args.point_batch_size
+    if cnn_seed is not None:
+        metadata["autoencoder_seed"] = cnn_seed
+        metadata["autoencoder_training_config"] = cnn_training_config
 
-    model_path: Path
-    if isinstance(trained, AutoencoderCollection):
-        model_path = make_model_path("AutoencoderCollections")
+    def save_run(
+        data: TrainTestDataTensors,
+        model: SurrogateModel | AutoencoderCollection,
+        outcomes: tuple[TrainingOutcome, ...],
+        search_results: tuple[ChannelOptimizationResult, ...],
+    ) -> None:
+        if not exporter.results:
+            metadata["search_trials"] = _search_metrics(search_results)
 
-        save_autoencoders(
-            path=model_path,
-            collection=trained,
-            metrics=metrics,
-            seed=args.seed,
-            copy_tensors=False,
-        )
+        exporter.save_run(data, model, outcomes, metadata)
 
-    else:
-        if trained.pointwise:
-            model_path = make_model_path("Reference_model_pointwise")
-        elif autoencoders is not None:
-            model_path = make_model_path("Combi_model")
-        else:
-            model_path = make_model_path("Reference_model")
+    pipeline.service.on_final_training_run = save_run
+    try:
+        pipeline.start()
+    except PipelineCancelledError:
+        return
+    finally:
+        pipeline.service.on_final_training_run = None
 
-        metrics["final_validation"] = evaluate_surrogate(
-            trained,
-            data.validation,
-            data.target_denominator,
-            map_axes=data.map_axes,
-        )
-        metrics["final_test"] = (
-            evaluate_surrogate(
-                trained,
-                data.test,
-                data.target_denominator,
-                map_axes=data.map_axes,
-            )
-            if data.test is not None
-            else None
-        )
+    del pipeline, autoencoders
 
-        if cnn_seed is not None:
-            metrics["autoencoder_training_config"] = cnn_training_config
-            metrics["autoencoder_seed"] = cnn_seed
+    from src.modules.plotting.prediction_report import create_prediction_report
+    from src.modules.plotting.training_size_report import create_training_size_report
 
-        save_bundle(
-            path=model_path,
-            model=trained,
-            data=data,
-            metrics=metrics,
-            seed=args.seed,
-            autoencoders=autoencoders,
-            copy_tensors=False,
-        )
+    if not exporter.results:
+        raise RuntimeError("Optimization completed without saved final training runs.")
 
-    save_raw_model(
-        path=model_path.with_name("RawModel.json"),
-        model=trained,
-        data=data,
-        autoencoders=autoencoders,
-        seed=(cnn_seed if cnn_seed is not None else args.seed),
+    final_run = exporter.results[-1]
+    create_prediction_report(final_run.model_directory)
+
+    summary_path = create_training_size_report(
+        exporter.root_model_path.parent, variant, exporter.results
     )
-
-    evaluation_path: Path = save_evaluation(
-        model_path=model_path,
-        model=trained,
-        data=data,
-    )
-
-    del trained, data, pipeline, autoencoders
-
-    from src.modules.plotting.prediction_report import (
-        create_prediction_report,
-    )
-    from src.modules.plotting.prediction_results import (
-        plot_prediction_results,
-    )
-
-    plot_directory: Path = plot_prediction_results(model_path.parent)
-    report_path: Path = create_prediction_report(model_path.parent)
-
-    logger.info("Evaluation data saved: %s", evaluation_path)
-    logger.info("Plots saved: %s", plot_directory)
-    logger.info("Report saved: %s", report_path)
-
-    logger.info(
-        "Metrics:\n%s",
-        json.dumps(
-            metrics,
-            indent=4,
-            ensure_ascii=False,
-            allow_nan=False,
-        ),
-    )
+    logger.info("Training-size report saved: %s", summary_path)

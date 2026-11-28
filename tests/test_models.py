@@ -15,7 +15,7 @@ from src.modules.data_management.hashing import file_sha256
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
 from src.modules.neuronal_networks.data.tensors import (
     MachineDataTensor,
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.evaluation.export import (
     EvaluationBundle,
@@ -51,7 +51,7 @@ def make_model() -> SurrogateModel:
 
 
 def test_all_configured_submodels_survive_bundle_roundtrip(
-    tmp_path: Path, tensor_data: TrainValidationTestDataTensors
+    tmp_path: Path, tensor_data: TrainTestDataTensors
 ) -> None:
     model = make_model()
     path = tmp_path / "model" / "surrogate.pt"
@@ -68,8 +68,8 @@ def test_all_configured_submodels_survive_bundle_roundtrip(
     assert checkpoint["source_hashes"] == tensor_data.source_hashes
     assert checkpoint["split_machine_ids"] == tensor_data.split_machine_ids
     torch.testing.assert_close(
-        model.get_prediction(tensor_data.validation.geometry_tensor),
-        loaded.get_prediction(tensor_data.validation.geometry_tensor),
+        model.get_prediction(tensor_data.test.geometry_tensor),
+        loaded.get_prediction(tensor_data.test.geometry_tensor),
     )
     assert all(not part.mlp.training for part in loaded.submodels)
 
@@ -85,7 +85,7 @@ def test_all_configured_submodels_survive_bundle_roundtrip(
     ],
 )
 def test_loading_rejects_incompatible_bundle_fields(
-    tmp_path: Path, tensor_data: TrainValidationTestDataTensors, field: str
+    tmp_path: Path, tensor_data: TrainTestDataTensors, field: str
 ) -> None:
     path = tmp_path / "surrogate.pt"
     save_bundle(
@@ -110,7 +110,7 @@ def test_loading_rejects_incompatible_bundle_fields(
 
 
 def test_raw_prediction_does_not_modify_input(
-    tmp_path: Path, tensor_data: TrainValidationTestDataTensors
+    tmp_path: Path, tensor_data: TrainTestDataTensors
 ) -> None:
     path = tmp_path / "surrogate.pt"
     save_bundle(
@@ -137,7 +137,7 @@ def test_raw_prediction_does_not_modify_input(
 
 @pytest.mark.training
 def test_training_produces_independent_channel_models(
-    tensor_data: TrainValidationTestDataTensors,
+    tensor_data: TrainTestDataTensors,
 ) -> None:
     torch.manual_seed(42)
     model: SurrogateModel = make_model()
@@ -171,10 +171,8 @@ def test_training_produces_independent_channel_models(
         assert duration >= 0.0
         assert not network.training
 
-    prediction: torch.Tensor = trained.get_prediction(
-        tensor_data.validation.geometry_tensor
-    )
-    assert prediction.shape == tensor_data.validation.map_tensor.shape
+    prediction: torch.Tensor = trained.get_prediction(tensor_data.test.geometry_tensor)
+    assert prediction.shape == tensor_data.test.map_tensor.shape
     assert torch.isfinite(prediction).all().item()
 
 
@@ -200,31 +198,25 @@ def test_trainer_rejects_invalid_settings(
         )
 
 
-@pytest.mark.parametrize("include_test", [False, True])
 def test_evaluation_export(
     tmp_path: Path,
-    tensor_data: TrainValidationTestDataTensors,
-    include_test: bool,
+    tensor_data: TrainTestDataTensors,
 ) -> None:
     channel_count: int = len(OUTPUT_NEURON_LIST)
 
-    test_data: MachineDataTensor | None = (
-        MachineDataTensor(
-            geometry_tensor=tensor_data.validation.geometry_tensor.clone(),
-            map_tensor=tensor_data.validation.map_tensor.clone() + 0.25,
-        )
-        if include_test
-        else None
+    test_data = MachineDataTensor(
+        geometry_tensor=tensor_data.test.geometry_tensor.clone(),
+        map_tensor=tensor_data.test.map_tensor.clone() + 0.25,
     )
 
-    data: TrainValidationTestDataTensors = replace(
+    data: TrainTestDataTensors = replace(
         tensor_data,
         test=test_data,
         target_minimum=torch.arange(1, channel_count + 1, dtype=torch.float64),
         target_denominator=torch.arange(2, channel_count + 2, dtype=torch.float64),
         split_machine_ids={
             **tensor_data.split_machine_ids,
-            "test": ("test-0",) if include_test else (),
+            "test": ("test-0",),
         },
     )
 
@@ -261,19 +253,10 @@ def test_evaluation_export(
     assert bundle["map_axes"] == {
         name: axis.tolist() for name, axis in data.map_axes.items()
     }
-    assert set(bundle["splits"]) == (
-        {"train", "validation", "test"} if include_test else {"train", "validation"}
-    )
+    assert set(bundle["splits"]) == {"train", "test"}
 
     for name, split in bundle["splits"].items():
-        source: MachineDataTensor | None
-
-        if name == "train":
-            source = data.train
-        elif name == "validation":
-            source = data.validation
-        else:
-            source = data.test
+        source = data.train if name == "train" else data.test
         assert source is not None
 
         expected_metrics = evaluate_surrogate(
@@ -303,6 +286,11 @@ def test_evaluation_export(
             source.map_tensor.double() * data.target_denominator + data.target_minimum
         )
 
+        errors = (expected_prediction - expected_reference).abs()
+        expected_maxae = errors.reshape(-1, channel_count).amax(dim=0).tolist()
+        assert split["metrics"]["maxae_physical_per_channel"] == pytest.approx(
+            expected_maxae
+        )
         assert split["machine_ids"] == data.split_machine_ids[name]
         assert split["prediction_physical"].shape == source.map_tensor.shape
 

@@ -121,7 +121,6 @@ def _run_configured_simulation(
     *,
     wait_for_connection: bool,
 ) -> None:
-
     executor_factory: Callable[[], SimulationExecutor] | None = None
     workers = args.workers
     run_id = uuid4().hex

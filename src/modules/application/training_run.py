@@ -13,7 +13,6 @@ from src.config.config_paths import (
     PATH_TRAINING_DATA,
 )
 from src.config.training_settings import (
-    LossFunction,
     RawTrainingSettings,
     TrainingSettings,
 )
@@ -52,7 +51,6 @@ class TrainingArguments(argparse.Namespace):
     learning_rate: float
     weight_decay: float
     create_reports: bool
-    loss_function: LossFunction
 
 
 def _parse_arguments(
@@ -101,16 +99,11 @@ def _parse_arguments(
         default=settings.training.weight_decay,
     )
     parser.add_argument(
-        "--loss-function",
-        choices=("mse", "relative_squared"),
-        default=settings.training.loss_function,
-        help="Loss used for training and early stopping.",
-    )
-    parser.add_argument(
         "--no-reports",
         dest="create_reports",
         action="store_false",
         default=settings.create_reports,
+        help="Skip automatic creation of the prediction report.",
     )
 
     args = TrainingArguments()
@@ -144,7 +137,6 @@ def run_training(
         weight_decay=args.weight_decay,
         num_epochs=args.epochs,
         patience=args.patience,
-        loss_function=args.loss_function,
     )
 
     trainer = NNTrainer(
@@ -152,10 +144,14 @@ def run_training(
         weight_decay=training.weight_decay,
         num_epochs=training.num_epochs,
         patience=training.patience,
-        loss_function=training.loss_function,
     )
 
     configure_application_logging()
+
+    if args.create_reports:
+        from src.modules.plotting.fonts import require_arial
+
+        require_arial()
 
     supplied_path = args.raw_model
 
@@ -176,18 +172,30 @@ def run_training(
         names,
     )
 
+    fixed_autoencoders = load_fixed_autoencoders(
+        raw_model_path,
+        architecture,
+    )
+
     data = DataLoader(PATH_TRAINING_DATA).load_many(
+        sources.training,
+        sources.test,
+        excluded_test_machine_ids=(
+            ()
+            if fixed_autoencoders is None
+            else fixed_autoencoders.training_machine_ids()
+        ),
+    )
+
+    sources = sources.retain_loaded(data.source_hashes)
+    logger.info(
+        "Dataset sources used: training=%s test=%s",
         sources.training,
         sources.test,
     )
 
     if tuple(data.train.map_tensor.shape[1:-1]) != architecture.map_shape:
         raise ValueError("Dataset map dimensions differ from the raw architecture.")
-
-    fixed_autoencoders = load_fixed_autoencoders(
-        raw_model_path,
-        architecture,
-    )
 
     from src.modules.gui.userinterface import MyUserInterface
 
@@ -229,18 +237,6 @@ def run_training(
     del trained, pipeline, data, fixed_autoencoders, trainer
 
     if args.create_reports:
-        from src.modules.plotting.prediction_report import (
-            create_prediction_report,
-        )
-        from src.modules.plotting.prediction_results import (
-            plot_prediction_results,
-        )
+        from src.modules.plotting.prediction_report import create_prediction_report
 
-        logger.info(
-            "Training plots saved: %s",
-            plot_prediction_results(model_path.parent),
-        )
-        logger.info(
-            "Training report saved: %s",
-            create_prediction_report(model_path.parent),
-        )
+        create_prediction_report(model_path.parent)

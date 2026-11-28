@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from multiprocessing.queues import Queue as ProcessQueue
 
@@ -10,7 +11,7 @@ from src.modules.neuronal_networks.data.pointwise import (
     POINT_FEATURE_NAMES,
 )
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
@@ -19,6 +20,7 @@ from src.modules.neuronal_networks.models.autoencoder_collection import (
     AutoencoderCollection,
 )
 from src.modules.neuronal_networks.models.mlp import MLP
+from src.modules.neuronal_networks.models.raw_networks import RawNetworks
 from src.modules.neuronal_networks.models.surrogate import (
     SubSurrogateModel,
     SurrogateModel,
@@ -29,22 +31,30 @@ from src.modules.neuronal_networks.optimization.optimization_types import (
     NetworkType,
 )
 from src.modules.neuronal_networks.optimization.optimizer import NNOptimizer
-from src.modules.neuronal_networks.training.autoencoder_collection import (
-    AutoencoderCollectionTrainer,
+from src.modules.neuronal_networks.training.final_training_session import (
+    run_final_training_session,
 )
-from src.modules.neuronal_networks.training.surrogate import (
-    SurrogateModelTrainer,
-)
+from src.modules.neuronal_networks.training.monitoring import TrainingOutcome
 from src.modules.neuronal_networks.training.trainer import NNTrainer
 from src.modules.runtime.cancellation import CancellationToken
 from src.modules.runtime.events import EventType, PipelineEvent
+
+type FinalTrainingCallback = Callable[
+    [
+        TrainTestDataTensors,
+        SurrogateModel | AutoencoderCollection,
+        tuple[TrainingOutcome, ...],
+        tuple[ChannelOptimizationResult, ...],
+    ],
+    None,
+]
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass
 class OptimizationService:
-    data: TrainValidationTestDataTensors
+    data: TrainTestDataTensors
     trainer: NNTrainer
     network_type: NetworkType
     search_space: NetworkSearchSpace
@@ -58,6 +68,8 @@ class OptimizationService:
     autoencoders: AutoencoderCollection | None = None
     resume_studies: dict[str, str] = field(default_factory=dict)
     point_batch_size: int | None = None
+
+    on_final_training_run: FinalTrainingCallback | None = None
 
     optimization_results: tuple[ChannelOptimizationResult, ...] = field(
         default=(),
@@ -130,52 +142,45 @@ class OptimizationService:
         self.optimization_results = tuple(results)
         self.cancellation.raise_if_requested()
 
-        self.progress_queue.put(
-            PipelineEvent(
-                event_type=EventType.STARTED,
-                text="Final training of the selected networks",
-                outcome="final_training_started",
-                max_steps=len(OUTPUT_NEURON_LIST),
-            )
+        def save_run(
+            data: TrainTestDataTensors,
+            model: SurrogateModel | AutoencoderCollection,
+            outcomes: tuple[TrainingOutcome, ...],
+        ) -> None:
+            if self.on_final_training_run is not None:
+                self.on_final_training_run(
+                    data, model, outcomes, self.optimization_results
+                )
+
+        self.result = run_final_training_session(
+            data=self.data,
+            make_networks=self._make_final_networks,
+            make_trainer=lambda: NNTrainer(
+                learning_rate=self.trainer.learning_rate,
+                weight_decay=self.trainer.weight_decay,
+                num_epochs=self.trainer.num_epochs,
+                patience=self.trainer.patience,
+            ),
+            workers=self.num_workers,
+            seed=self.seed,
+            cancellation=self.cancellation,
+            save_run=save_run,
+            emit=self.progress_queue.put,
+            keep_target_scaling=self.autoencoders is not None,
+            point_batch_size=(
+                DEFAULT_POINT_BATCH_SIZE
+                if self.point_batch_size is None
+                else self.point_batch_size
+            ),
         )
 
-        trained_result: SurrogateModel | AutoencoderCollection = (
-            self._train_selected_networks()
-        )
-
-        self.cancellation.raise_if_requested()
-        self.result = trained_result
-
-        logger.info(
-            "Completed %s optimization and training for %d channels",
-            self.network_type,
-            len(self.optimization_results),
-        )
-
-    def _on_training_channel_complete(self, channel_index: int) -> None:
-        self.progress_queue.put(
-            PipelineEvent(
-                event_type=EventType.PROGRESS,
-                text=(
-                    f"Finales Training: {channel_index + 1}/"
-                    f"{len(OUTPUT_NEURON_LIST)} Kanäle abgeschlossen"
-                ),
-                increment=1,
-                outcome="final_training_channel_completed",
-            )
-        )
-
-        self.cancellation.raise_if_requested()
-
-    def _train_selected_networks(
-        self,
-    ) -> SurrogateModel | AutoencoderCollection:
-        map_shape: tuple[int, ...] = tuple(self.data.train.map_tensor.shape[1:-1])
+    def _make_final_networks(self, data: TrainTestDataTensors) -> RawNetworks:
+        map_shape: tuple[int, ...] = tuple(data.train.map_tensor.shape[1:-1])
         pointwise: bool = self.point_batch_size is not None
         input_count: int = (
             len(POINT_FEATURE_NAMES)
             if pointwise
-            else self.data.train.geometry_tensor.shape[1]
+            else data.train.geometry_tensor.shape[1]
         )
 
         mlp_parts: list[SubSurrogateModel] = []
@@ -223,29 +228,12 @@ class OptimizationService:
                 )
             )
 
-        if self.network_type == "CNN":
-            return AutoencoderCollectionTrainer(self.trainer).fit(
-                autoencoders=tuple(cnn_models),
-                data=self.data,
-                copy_models=False,
-                cancellation=self.cancellation,
-                on_channel_complete=self._on_training_channel_complete,
-            )
-
-        model: SurrogateModel = SurrogateModel(
-            mlp_parts,
-            pointwise=pointwise,
-        )
-
-        return SurrogateModelTrainer(self.trainer).fit(
-            model=model,
-            data=self.data,
-            autoencoders=self.autoencoders,
-            point_batch_size=(
-                DEFAULT_POINT_BATCH_SIZE
-                if self.point_batch_size is None
-                else self.point_batch_size
+        return RawNetworks(
+            surrogate=(
+                None
+                if self.network_type == "CNN"
+                else SurrogateModel(mlp_parts, pointwise=pointwise)
             ),
-            cancellation=self.cancellation,
-            on_channel_complete=self._on_training_channel_complete,
+            autoencoders=tuple(cnn_models),
+            fixed_autoencoders=self.autoencoders,
         )

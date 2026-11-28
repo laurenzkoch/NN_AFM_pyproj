@@ -15,5 +15,5 @@ def release_training_resources(trainer: NNTrainer) -> None:
     if hasattr(trainer, "train_data"):
         del trainer.train_data
 
-    if hasattr(trainer, "validation_data"):
-        del trainer.validation_data
+    if hasattr(trainer, "test_data"):
+        del trainer.test_data

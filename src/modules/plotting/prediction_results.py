@@ -7,13 +7,13 @@ import torch
 from matplotlib import pyplot as plt
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
-from matplotlib.font_manager import FontProperties, findfont
 from matplotlib.layout_engine import ConstrainedLayoutEngine
 
 from src.modules.neuronal_networks.evaluation.export import EvaluationBundle
 from src.modules.neuronal_networks.model_data_io.model_paths import (
     resolve_model_directory,
 )
+from src.modules.plotting.fonts import require_arial
 from src.modules.plotting.prediction_base import (
     CHANNEL_LABELS,
     PREDICTION_STYLE,
@@ -26,10 +26,7 @@ logger = logging.getLogger(__name__)
 
 @mpl.rc_context(rc=PREDICTION_STYLE)
 def plot_prediction_results(model_folder: str | Path) -> Path:
-    findfont(
-        FontProperties(family="Arial"),
-        fallback_to_default=False,
-    )
+    require_arial()
 
     model_directory: Path = resolve_model_directory(model_folder)
     evaluation_path: Path = model_directory / "evaluation.pt"

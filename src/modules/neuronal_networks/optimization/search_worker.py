@@ -14,7 +14,7 @@ from optuna.storages import JournalStorage
 from src.config.config_logging import setup_worker_logging
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.modules.neuronal_networks.data.tensors import (
-    TrainValidationTestDataTensors,
+    TrainTestDataTensors,
 )
 from src.modules.neuronal_networks.models.autoencoder import (
     Conv3dAutoencoder,
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 
 def optuna_worker(
-    data: TrainValidationTestDataTensors,
+    data: TrainTestDataTensors,
     trainer: NNTrainer,
     network_type: NetworkType,
     channel_index: int,

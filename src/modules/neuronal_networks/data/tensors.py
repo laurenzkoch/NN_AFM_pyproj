@@ -12,6 +12,7 @@ from torch import Tensor
 class MachineDataTensor:
     geometry_tensor: Tensor
     map_tensor: Tensor
+    physical_geometry: Tensor | None = None
 
     def shuffle(self) -> None:
         generator = torch.Generator().manual_seed(42)
@@ -21,6 +22,8 @@ class MachineDataTensor:
         )
         self.geometry_tensor = self.geometry_tensor[permutation]
         self.map_tensor = self.map_tensor[permutation]
+        if self.physical_geometry is not None:
+            self.physical_geometry = self.physical_geometry[permutation]
 
     def select_channel(self, channel_index: int) -> MachineDataTensor:
         if self.map_tensor.ndim != 5:
@@ -49,10 +52,9 @@ class MachineDataTensor:
 
 
 @dataclass
-class TrainValidationTestDataTensors:
+class TrainTestDataTensors:
     train: MachineDataTensor
-    validation: MachineDataTensor
-    test: MachineDataTensor | None
+    test: MachineDataTensor
     map_axes: dict[str, NDArray[np.float64]]
     target_minimum: Tensor
     target_denominator: Tensor
