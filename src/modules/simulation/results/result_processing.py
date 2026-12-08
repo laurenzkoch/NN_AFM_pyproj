@@ -25,7 +25,7 @@ def store_load_result(
     result_cache: ResultCache,
     cancellation: CancellationToken,
     report_progress: Callable[[str, int], None],
-) -> None:
+) -> bool:
     try:
         row, succeeded = request.future.result()
     except BaseException as exc:
@@ -39,13 +39,12 @@ def store_load_result(
         raise
 
     if not succeeded:
-        report_progress("dropped", request.count)
         logger.warning(
             "Load task rejected: %s count=%d",
             request.log_context,
             request.count,
         )
-        return
+        return False
 
     if row is None:
         raise MCADResultError(
@@ -91,3 +90,5 @@ def store_load_result(
     )
 
     report_progress("simulated", request.count)
+
+    return True

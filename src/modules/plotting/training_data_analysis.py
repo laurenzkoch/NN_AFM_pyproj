@@ -13,7 +13,11 @@ from numpy.typing import NDArray
 from torch import Tensor
 
 from src.modules.plotting.fonts import require_arial
-from src.modules.plotting.prediction_base import DATASET_STYLES, PREDICTION_STYLE
+from src.modules.plotting.prediction_base import (
+    A4_LANDSCAPE_WIDTH_MM,
+    DATASET_STYLES,
+    thesis_plot_style,
+)
 
 
 def _geometry_array(data: Tensor, column_count: int) -> NDArray[np.float64]:
@@ -41,7 +45,7 @@ def create_training_data_analysis(
         "test": _geometry_array(test_geometry, len(axis_labels)),
     }
     pairs = tuple(combinations(range(len(axis_labels)), 2))
-    pages = tuple(batched(pairs, 6))
+    pages = tuple(batched(pairs, 4))
 
     output = model_directory / "result_plots" / "training_data_analysis.pdf"
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -51,13 +55,13 @@ def create_training_data_analysis(
 
     try:
         with (
-            mpl.rc_context(rc=PREDICTION_STYLE),
+            mpl.rc_context(rc=thesis_plot_style(A4_LANDSCAPE_WIDTH_MM)),
             PdfPages(temporary, metadata={"Title": "Trainingsdatenanalyse"}) as pdf,
         ):
             for page_number, page_pairs in enumerate(pages, start=1):
                 fig = plt.figure(figsize=(297 / 25.4, 210 / 25.4), layout="constrained")
                 try:
-                    grid = fig.add_gridspec(3, 3, height_ratios=(0.18, 1.0, 1.0))
+                    grid = fig.add_gridspec(3, 2, height_ratios=(0.18, 1.0, 1.0))
                     fig.suptitle(
                         f"Trainingsdatenanalyse · Seite {page_number}/{len(pages)}"
                     )
@@ -81,7 +85,7 @@ def create_training_data_analysis(
                     )
 
                     for index, (x, y) in enumerate(page_pairs):
-                        ax = fig.add_subplot(grid[1 + index // 3, index % 3])
+                        ax = fig.add_subplot(grid[1 + index // 2, index % 2])
                         for dataset in DATASET_STYLES:
                             values = geometry[dataset.split_name]
                             ax.scatter(

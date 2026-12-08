@@ -71,6 +71,16 @@ def _read_channels(value: object) -> tuple[TrainingOutcome, ...]:
     return tuple(outcomes)
 
 
+def _read_optional_positive_int(value: object, field: str) -> int | None:
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError(f"{field} must be an integer.")
+    if value < 1:
+        raise ValueError(f"{field} must be positive.")
+    return value
+
+
 def replot_training_size_report(model_folder: str | Path) -> Path:
     """Read the completed training sizes and recreate the report in their parent."""
     directory = resolve_model_directory(model_folder)
@@ -105,6 +115,16 @@ def replot_training_size_report(model_folder: str | Path) -> Path:
                     evaluation["splits"]["train"]["metrics"]["r2_per_channel"]
                 ),
                 channels=_read_channels(metrics.get("channel_training")),
+                seed=checkpoint["seed"],
+                test_machine_count=len(evaluation["splits"]["test"]["machine_ids"]),
+                final_training_workers=_read_optional_positive_int(
+                    metrics.get("final_training_workers"),
+                    "final_training_workers",
+                ),
+                torch_threads_per_operation=_read_optional_positive_int(
+                    metrics.get("torch_threads_per_operation"),
+                    "torch_threads_per_operation",
+                ),
             )
         )
 

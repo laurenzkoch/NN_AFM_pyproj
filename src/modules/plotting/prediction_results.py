@@ -16,15 +16,16 @@ from src.modules.neuronal_networks.model_data_io.model_paths import (
 from src.modules.plotting.fonts import require_arial
 from src.modules.plotting.prediction_base import (
     CHANNEL_LABELS,
-    PREDICTION_STYLE,
+    THESIS_FIGURE_WIDTH_MM,
     draw_channel_metrics,
     draw_prediction_axis,
+    thesis_plot_style,
 )
 
 logger = logging.getLogger(__name__)
 
 
-@mpl.rc_context(rc=PREDICTION_STYLE)
+@mpl.rc_context(rc=thesis_plot_style(THESIS_FIGURE_WIDTH_MM))
 def plot_prediction_results(model_folder: str | Path) -> Path:
     require_arial()
 
@@ -53,6 +54,7 @@ def plot_prediction_results(model_folder: str | Path) -> Path:
         quantity_name: str = CHANNEL_LABELS[channel_name][0]
 
         fig: Figure = plt.figure(
+            figsize=(THESIS_FIGURE_WIDTH_MM / 25.4, 120.0 / 25.4),
             layout=ConstrainedLayoutEngine(h_pad=0.20),
         )
 
@@ -69,7 +71,6 @@ def plot_prediction_results(model_folder: str | Path) -> Path:
 
             fig.suptitle(
                 quantity_name,
-                fontsize=11,
                 fontweight="bold",
             )
 
@@ -89,7 +90,6 @@ def plot_prediction_results(model_folder: str | Path) -> Path:
                 bbox_to_anchor=(0.0, 1.0),
                 borderaxespad=0.0,
                 frameon=False,
-                fontsize=9,
                 labelspacing=0.9,
                 handlelength=1.6,
                 markerscale=1.4,
@@ -100,7 +100,6 @@ def plot_prediction_results(model_folder: str | Path) -> Path:
                 0.50,
                 "Kennwerte",
                 transform=info_ax.transAxes,
-                fontsize=10,
                 fontweight="bold",
             )
 
@@ -108,7 +107,7 @@ def plot_prediction_results(model_folder: str | Path) -> Path:
                 info_ax,
                 evaluation,
                 channel_index,
-                include_mean=True,
+                include_mean=False,
                 bbox=(0.0, 0.18, 1.0, 0.27),
             )
 

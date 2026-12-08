@@ -158,6 +158,7 @@ def _run_configured_simulation(
         executor_factory=executor_factory,
         timeouts=settings.timeouts,
         setup_metadata=setup_metadata,
+        csv_paths=settings.csv_paths,
     )
 
     session: NetworkRunSession | None = None

@@ -31,6 +31,7 @@ class SimulationSettings:
     start_eduvpn: bool = False
     heartbeat_interval_seconds: float = 10.0
     timeouts: SimulationTimeouts = DEFAULT_SIMULATION_TIMEOUTS
+    csv_paths: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         if type(self.local_workers) is not int or self.local_workers < 1:

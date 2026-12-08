@@ -150,6 +150,11 @@ def run_saved_final_training(model_folder: str | Path, workers: int) -> Path:
         )
 
     autoencoder_seed = metadata.get("autoencoder_seed")
+
+    worker_count = min(
+        determine_number_of_kernels(workers),
+        len(data.split_machine_ids["train"]),
+    )
     exporter = FinalTrainingExport(
         root_model_path=make_model_path(_CATEGORIES[variant]),
         seed=seed,
@@ -160,6 +165,7 @@ def run_saved_final_training(model_folder: str | Path, workers: int) -> Path:
             and not isinstance(autoencoder_seed, bool)
             else None
         ),
+        final_training_workers=worker_count,
     )
     cancellation = CancellationToken()
 
@@ -175,7 +181,7 @@ def run_saved_final_training(model_folder: str | Path, workers: int) -> Path:
             channel_seeds=channel_seeds,
         ),
         make_trainer=make_trainer,
-        workers=determine_number_of_kernels(workers),
+        workers=worker_count,
         seed=seed,
         cancellation=cancellation,
         save_run=lambda subset, model, outcomes: exporter.save_run(

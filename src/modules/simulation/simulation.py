@@ -42,6 +42,7 @@ from src.modules.simulation.operating_points import (
 from src.modules.simulation.results.result_cache import ResultCache
 from src.modules.simulation.results.result_processing import store_load_result
 from src.modules.simulation.results.result_reuse import reuse_known_result
+from src.modules.simulation.results.resume_index import ResumeIndex
 from src.modules.simulation.simulation_types import (
     OperatingPoint,
     PendingRequest,
@@ -120,9 +121,14 @@ class MCADSimulation:
             ),
             cancellation=self.cancellation,
         )
+        self._resume_index = ResumeIndex()
 
     def prepare_output(self) -> None:
         self.result_cache.prepare_output()
+        self._resume_index = ResumeIndex.from_csv(
+            self.csv_path,
+            self.cancellation,
+        )
 
     def run(self) -> None:
         self.cancellation.raise_if_requested()
@@ -219,6 +225,41 @@ class MCADSimulation:
             self._report_progress("dropped", dropped_points)
             return
 
+        saved = self._resume_index.find(geometry, dc_bus_voltage_v)
+
+        if saved is not None:
+            points = tuple(
+                generate_operating_points(
+                    geometry,
+                    saved.reference,
+                    dc_bus_voltage_v,
+                    self.operating_map,
+                    cancellation=self.cancellation,
+                    log_context=log_context,
+                )
+            )
+            existing = saved.existing_indices(points)
+
+            if existing:
+                self._report_progress("existing", len(existing))
+                logger.info(
+                    "Resume geometry: %s existing_points=%d missing_points=%d",
+                    log_context,
+                    len(existing),
+                    len(points) - len(existing),
+                )
+
+                if len(existing) < len(points):
+                    self._run_load_points(
+                        executor,
+                        (point for index, point in enumerate(points) if index not in existing),
+                        log_context=log_context,
+                        already_present=len(existing),
+                    )
+
+                self.cancellation.raise_if_requested()
+                return
+
         reference_context: str = f"{log_context} task={uuid4().hex[:12]}"
 
         logger.debug(
@@ -282,7 +323,7 @@ class MCADSimulation:
             log_context=log_context,
         )
 
-        self._run_load_points(executor, operating_points)
+        self._run_load_points(executor, operating_points, log_context=log_context)
         self.cancellation.raise_if_requested()
 
         if isinstance(reference_future, AcknowledgedResultFuture):
@@ -316,44 +357,61 @@ class MCADSimulation:
                 )
 
     def _run_load_points(
-        self,
-        executor: SimulationExecutor,
-        batch: Iterable[OperatingPoint],
+            self,
+            executor: SimulationExecutor,
+            batch: Iterable[OperatingPoint],
+            *,
+            log_context: str,
+            already_present: int = 0,
     ) -> None:
         self.cancellation.raise_if_requested()
 
         requests: list[PendingRequest] = []
+        accepted = already_present
+        rejected = False
 
         for operating_point in batch:
             self.cancellation.raise_if_requested()
 
-            if any(request.future.done() for request in requests):
-                self._collect_results(
+            if len(requests) >= self.num_workers or any(
+                    request.future.done() for request in requests
+            ):
+                stored, rejected = self._collect_results(
                     requests,
                     wait_for_all=False,
                 )
+                accepted += stored
+                if rejected:
+                    break
 
-            self._submit_operating_point(
+            accepted += self._submit_operating_point(
                 executor,
                 operating_point,
                 requests,
             )
+        else:
+            stored, rejected = self._collect_results(requests)
+            accepted += stored
 
-            if len(requests) >= self.num_workers:
-                self._collect_results(
-                    requests,
-                    wait_for_all=False,
-                )
-
-        self._collect_results(requests)
         self.cancellation.raise_if_requested()
+
+        if rejected:
+            skipped = len(self.operating_map) - accepted
+            logger.warning(
+                "Operating map incomplete; continuing with next geometry: "
+                "%s accepted_points=%d dropped_points=%d",
+                log_context,
+                accepted,
+                skipped,
+            )
+            self._report_progress("dropped", skipped)
 
     def _submit_operating_point(
         self,
         executor: SimulationExecutor,
         operating_point: OperatingPoint,
         requests: list[PendingRequest],
-    ) -> None:
+    ) -> int:
         self.cancellation.raise_if_requested()
 
         parameters = operating_point.parameters
@@ -369,7 +427,7 @@ class MCADSimulation:
             report_progress=self._report_progress,
             log_context=operating_point.log_context,
         ):
-            return
+            return 1
 
         schema: tuple[str, ...] = tuple(lookup_parameters)
         point: NDArray[np.float64] = np.asarray(
@@ -402,7 +460,7 @@ class MCADSimulation:
                 duplicate.count,
             )
 
-            return
+            return 0
 
         task_context: str = (
             f"{operating_point.log_context} task={uuid4().hex[:12]}"
@@ -428,17 +486,18 @@ class MCADSimulation:
             )
         )
 
+        return 0
+
     def _collect_results(
-        self,
-        requests: list[PendingRequest],
-        *,
-        wait_for_all: bool = True,
-    ) -> None:
-        pending: dict[
-            Future[tuple[list[float] | None, bool]],
-            PendingRequest,
-        ] = {request.future: request for request in requests}
+            self,
+            requests: list[PendingRequest],
+            *,
+            wait_for_all: bool = True,
+    ) -> tuple[int, bool]:
+        pending = {request.future: request for request in requests}
         requests.clear()
+        stored = 0
+        rejected = False
 
         while pending:
             self.cancellation.raise_if_requested()
@@ -448,25 +507,35 @@ class MCADSimulation:
                 timeout=0.1,
                 return_when=FIRST_COMPLETED,
             )
-
             self.cancellation.raise_if_requested()
 
-            collected = bool(completed)
+            for future in completed:
+                request = pending.pop(future)
 
-            while completed:
-                self.cancellation.raise_if_requested()
+                if rejected:
+                    # Surface executor errors even when the result is discarded.
+                    future.result()
+                    if isinstance(future, AcknowledgedResultFuture):
+                        future.acknowledge_consumed_result()
+                    continue
 
-                future = completed.pop()
-                request: PendingRequest = pending.pop(future)
+                if store_load_result(
+                        request,
+                        result_cache=self.result_cache,
+                        cancellation=self.cancellation,
+                        report_progress=self._report_progress,
+                ):
+                    stored += request.count
+                else:
+                    rejected = True
 
-                store_load_result(
-                    request,
-                    result_cache=self.result_cache,
-                    cancellation=self.cancellation,
-                    report_progress=self._report_progress,
-                )
-
-                del future, request
+            if rejected:
+                for future in tuple(pending):
+                    if (
+                            not isinstance(future, AcknowledgedResultFuture)
+                            and future.cancel()
+                    ):
+                        del pending[future]
 
             now = perf_counter()
             timeout = self.timeouts.load_seconds
@@ -476,9 +545,11 @@ class MCADSimulation:
                         f"Load task exceeded {timeout:g} s: {request.log_context}"
                     )
 
-            if collected and not wait_for_all:
+            if completed and not wait_for_all and not rejected:
                 requests.extend(pending.values())
-                return
+                break
+
+        return stored, rejected
 
     def _report_progress(
         self,

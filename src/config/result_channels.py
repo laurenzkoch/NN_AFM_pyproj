@@ -12,11 +12,11 @@ class ResultChannel:
 
 
 RESULT_CHANNELS: tuple[ResultChannel, ...] = (
-    ResultChannel("ShaftTorque", "Torque", "Nm", True),
-    ResultChannel("SystemEfficiency", "System efficiency", "%", True),
-    ResultChannel("BMean_AirGap", "Average air-gap flux density", "T", True),
-    ResultChannel("ConductorLoss", "Winding losses", "W", True),
+    ResultChannel("ShaftTorque", "Drehmoment", "Nm", True),
+    ResultChannel("SystemEfficiency", "Systemeffizienz", "%", True),
+    ResultChannel("BMean_AirGap", "Durchschnittliche Flussdichte im Luftspalt", "T", True),
+    ResultChannel("ConductorLoss", "Wicklungsverluste", "W", True),
     ResultChannel("MagnetLoss", "Magnetverluste", "W", False),
-    ResultChannel("StatorIronLoss_Total", "Stator iron losses", "W", True),
-    ResultChannel("RotorIronLoss_Total", "Rotor iron losses", "W", True),
+    ResultChannel("StatorIronLoss_Total", "Eisenverluste im Stator", "W", True),
+    ResultChannel("RotorIronLoss_Total", "Eisenverluste im Rotor", "W", True),
 )

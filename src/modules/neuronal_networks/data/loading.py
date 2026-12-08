@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +21,10 @@ from src.modules.data_management.hashing import (
     file_sha256,
 )
 from src.modules.data_management.map_grid import MapGrid
+from src.modules.data_management.simulation_metadata import (
+    SimulationMetadata,
+    validate_result_csv,
+)
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
 from src.modules.neuronal_networks.data.features import prepare_features
 from src.modules.neuronal_networks.data.identity import (
@@ -47,6 +52,11 @@ from src.modules.neuronal_networks.data.tensors import (
 
 logger = logging.getLogger(__name__)
 
+@dataclass(frozen=True, slots=True)
+class MachineMapCounts:
+    complete: int
+    incomplete: int
+    invalid: int
 
 class DataLoader:
     def __init__(self, training_directory: Path) -> None:
@@ -100,19 +110,7 @@ class DataLoader:
             (*training_names, *test_names),
         )
 
-        self._set_grid(MapGrid.from_payload(reference["payload"].get("map_grid")))
-
-        precision = reference["payload"].get("float_decimal_places")
-
-        if type(precision) is not int or not 0 <= precision <= 15:
-            raise ValueError("Invalid metadata float_decimal_places.")
-
-        self.csv_decimal_places = precision
-
-        aligner = GridAligner(
-            map_axes=self.map_axes,
-            csv_decimal_places=self.csv_decimal_places,
-        )
+        aligner = self._configure_source_grid(reference)
 
         train, train_ids, train_hashes = self._load_group(
             training_names,
@@ -159,6 +157,43 @@ class DataLoader:
             split_machine_ids=split_ids,
             source_hashes={**train_hashes, **test_hashes},
         )
+
+    def _configure_source_grid(self, metadata: SimulationMetadata) -> GridAligner:
+        payload = metadata["payload"]
+        self._set_grid(MapGrid.from_payload(payload.get("map_grid")))
+
+        precision = payload.get("float_decimal_places")
+        if type(precision) is not int or not 0 <= precision <= 15:
+            raise ValueError("Invalid metadata float_decimal_places.")
+
+        self.csv_decimal_places = precision
+        return GridAligner(
+            map_axes=self.map_axes,
+            csv_decimal_places=precision,
+        )
+
+    def _prepare_source_frame(
+        self,
+        frame: pd.DataFrame,
+        aligner: GridAligner,
+    ) -> pd.DataFrame:
+        self._test_columns(frame)
+        frame = prepare_features(frame[CSV_PARAMETERS].copy())
+        frame = aligner.align_speed_grid(frame)
+        return aligner.align_current_density_grid(frame)
+
+    def inspect_source(
+        self,
+        filename: str,
+        metadata: SimulationMetadata,
+    ) -> MachineMapCounts:
+        """Check one simulation CSV without creating training tensors."""
+        (name,) = normalize_filenames(filename)
+        aligner = self._configure_source_grid(metadata)
+        frame = validate_result_csv(self.training_directory / name)
+        frame = self._prepare_source_frame(frame, aligner)
+        _, counts = self._clean_data(frame, name)
+        return counts
 
     def _load_group(
         self,
@@ -234,20 +269,12 @@ class DataLoader:
         path: Path = self.training_directory / name
         source_hash: str = file_sha256(path)
 
-        frame: pd.DataFrame = import_data_from_csv(path)
-        self._test_columns(frame)
-
-        frame = frame[CSV_PARAMETERS].copy()
-        frame = prepare_features(frame)
-        frame = aligner.align_speed_grid(frame)
-        frame = aligner.align_current_density_grid(frame)
-        frame, zero_field_count = self._clean_data(frame, name)
-
-        if frame.empty and zero_field_count:
-            return None, (), source_hash
+        frame = self._prepare_source_frame(import_data_from_csv(path), aligner)
+        frame, _ = self._clean_data(frame, name)
 
         if frame.empty:
-            raise ValueError(f"No complete reference-grid maps: {name}")
+            logger.info("Skipping CSV without usable machine maps: csv=%s", name)
+            return None, (), source_hash
 
         groups: DataFrameGroupBy = self._identify_machines_in_csv(frame)
         machines: MachineDataTensor = create_machine_tensors(
@@ -275,24 +302,37 @@ class DataLoader:
         _machines = df.groupby(MACHINE_DEFINITION, sort=False)
         return _machines
 
-    def _clean_data(self, df: pd.DataFrame, name: str) -> tuple[pd.DataFrame, int]:
+    def _clean_data(
+            self,
+            df: pd.DataFrame,
+            name: str,
+    ) -> tuple[pd.DataFrame, MachineMapCounts]:
         remove: list[int] = []
-        zero_field_count = 0
+        complete = 0
+        incomplete = 0
+        invalid = 0
 
         for geometry, frame in self._identify_machines_in_csv(df):
             points = frame[AXIS_LIST]
             if points.duplicated().any():
                 remove.extend(frame.index)
-                logger.warning("Duplicate operating points: %s", geometry)
+                invalid += 1
+                logger.warning("Duplicate operating points: csv=%s %s", name, geometry)
                 continue
 
-            actual: pd.MultiIndex = pd.MultiIndex.from_frame(points)
+            actual = pd.MultiIndex.from_frame(points)
             missing = self.expected_operating_points.difference(actual)
             extra = actual.difference(self.expected_operating_points)
+
             if len(missing) or len(extra):
                 remove.extend(frame.index)
+                if len(extra):
+                    invalid += 1
+                else:
+                    incomplete += 1
+
                 logger.warning(
-                    "Wrong map grid in %s: %s, missing=%s, extra=%s",
+                    "Wrong map grid: csv=%s geometry=%s missing=%d extra=%d",
                     name,
                     geometry,
                     len(missing),
@@ -302,13 +342,10 @@ class DataLoader:
 
             if bool(frame["BMean_AirGap"].eq(0.0).all()):
                 remove.extend(frame.index)
-                zero_field_count += 1
+                invalid += 1
+                logger.info("Excluded zero-field machine: csv=%s %s", name, geometry)
+                continue
 
-        if zero_field_count:
-            logger.info(
-                "Excluded machines with zero air-gap flux density: csv=%s machines=%d",
-                name,
-                zero_field_count,
-            )
+            complete += 1
 
-        return df.drop(remove), zero_field_count
+        return df.drop(remove), MachineMapCounts(complete, incomplete, invalid)

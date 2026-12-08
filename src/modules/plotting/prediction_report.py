@@ -230,7 +230,7 @@ def _create_report_page(
         bbox=Bbox.from_bounds(0.20, 0.0, 0.60, 0.90),
     )
     summary_table.auto_set_font_size(False)
-    summary_table.set_fontsize(9)
+    summary_table.set_fontsize(mpl.rcParams["legend.fontsize"])
 
     for (row_index, _), cell in summary_table.get_celld().items():
         cell.set_facecolor("white")
@@ -532,7 +532,6 @@ def create_prediction_report(model_folder: str | Path) -> Path:
             bbox_to_anchor=(0.0, 1.0),
             borderaxespad=0.0,
             frameon=False,
-            fontsize=9,
             labelspacing=0.9,
             handlelength=1.6,
             markerscale=1.4,

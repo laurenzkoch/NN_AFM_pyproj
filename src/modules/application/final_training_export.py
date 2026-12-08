@@ -33,6 +33,10 @@ class TrainingSizeResult:
     test_r2: tuple[float | None, ...]
     train_r2: tuple[float | None, ...]
     channels: tuple[TrainingOutcome, ...]
+    seed: int
+    test_machine_count: int
+    final_training_workers: int | None = None
+    torch_threads_per_operation: int | None = None
 
 
 def read_r2_per_channel(value: object) -> tuple[float | None, ...]:
@@ -57,6 +61,7 @@ class FinalTrainingExport:
     seed: int
     autoencoders: AutoencoderCollection | None
     autoencoder_seed: int | None
+    final_training_workers: int | None = None
     results: list[TrainingSizeResult] = field(default_factory=list, init=False)
 
     def save_run(
@@ -101,6 +106,10 @@ class FinalTrainingExport:
             "training_machine_count": count,
             "channel_training": channel_metrics,
         }
+        torch_threads = torch.get_num_threads()
+        metrics["final_training_workers"] = self.final_training_workers
+        metrics["torch_threads_per_operation"] = torch_threads
+
         if isinstance(model, AutoencoderCollection):
             save_autoencoders(
                 path=model_path,
@@ -139,6 +148,10 @@ class FinalTrainingExport:
                     splits["train"]["metrics"]["r2_per_channel"]
                 ),
                 channels=channels,
+                seed=self.seed,
+                test_machine_count=len(splits["test"]["machine_ids"]),
+                final_training_workers=self.final_training_workers,
+                torch_threads_per_operation=torch_threads,
             )
         )
         logger.info("Final training saved: machines=%d path=%s", count, model_path)

@@ -2,6 +2,7 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
+import matplotlib as mpl
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.table import Table
@@ -54,6 +55,33 @@ PREDICTION_STYLE: dict[str, object] = {
     "pdf.fonttype": 42,
 }
 
+THESIS_FIGURE_WIDTH_MM = 160.0
+A4_LANDSCAPE_WIDTH_MM = 297.0
+A4_PORTRAIT_WIDTH_MM = 210.0
+
+
+def thesis_plot_style(
+    export_width_mm: float,
+    *,
+    target_width_mm: float = THESIS_FIGURE_WIDTH_MM,
+) -> dict[str, object]:
+    """Scale plot typography to its intended width in the thesis."""
+    scale = export_width_mm / target_width_mm
+
+    return {
+        **PREDICTION_STYLE,
+        "font.size": 9.0 * scale,
+        "figure.titlesize": 12.0 * scale,
+        "axes.titlesize": 12.0 * scale,
+        "axes.labelsize": 11.0 * scale,
+        "xtick.labelsize": 9.0 * scale,
+        "ytick.labelsize": 9.0 * scale,
+        "legend.fontsize": 9.0 * scale,
+        "axes.linewidth": 0.6 * scale,
+        "lines.linewidth": 1.0 * scale,
+        "grid.linewidth": 0.4 * scale,
+        "savefig.bbox": None,
+    }
 
 def format_channel_metric(
     metrics: dict[str, JSONValue],
@@ -313,7 +341,7 @@ def draw_channel_metrics(
     if include_mean:
         headers.append("R² mean")
 
-    headers.extend((f"MAE / {unit}", f"MaxAE / {unit}"))
+    headers.extend((f"MAE\n[{unit}]", f"MaxAE\n[{unit}]"))
 
     widths: list[float] = (
         [0.24, 0.13, 0.18, 0.20, 0.25] if include_mean else [0.34, 0.15, 0.22, 0.29]
@@ -330,7 +358,7 @@ def draw_channel_metrics(
     )
 
     table.auto_set_font_size(False)
-    table.set_fontsize(9)
+    table.set_fontsize(mpl.rcParams["legend.fontsize"])
 
     for (row_index, column_index), cell in table.get_celld().items():
         cell.set_facecolor("white")
@@ -339,7 +367,10 @@ def draw_channel_metrics(
         cell.visible_edges = "B" if row_index == 0 else ""
 
         if row_index == 0:
+            cell.set_height(cell.get_height() * 1.6)
             cell.get_text().set_fontweight("bold")
+            if column_index > 0:
+                cell.get_text().set_horizontalalignment("center")
 
         if column_index == 0:
             cell.get_text().set_horizontalalignment("left")

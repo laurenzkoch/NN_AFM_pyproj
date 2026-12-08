@@ -325,6 +325,9 @@ def run_optimization(
         seed=args.seed,
         autoencoders=autoencoders,
         autoencoder_seed=cnn_seed,
+        final_training_workers=min(
+            pipeline.num_workers, len(pipeline.data.split_machine_ids["train"])
+        ),
     )
     metadata: dict[str, JSONValue] = {
         "training_csvs": [name for name in selected_sources.training],

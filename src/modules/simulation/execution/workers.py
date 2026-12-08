@@ -9,6 +9,7 @@ import numpy as np
 
 from src.modules.domain.reference_run import ReferenceRunResult
 from src.modules.integrations.motorcad import mcad_instance_handling
+from src.modules.integrations.motorcad.mcad_errors import MCADCalculationError
 from src.modules.integrations.motorcad.mcad_processing import MCADProcessor
 
 logger = logging.getLogger(__name__)
@@ -99,9 +100,22 @@ def execute_simulation(
             reference_result = mcad.execute_reference_run()
             outcome = "rejected" if reference_result is None else "completed"
             result = reference_result
+
         else:
-            load_result = mcad.execute_mcad_simulation()
-            mcad_instance_handling.record_mcad_load_point()
+            load_result: tuple[list[float] | None, bool]
+
+            try:
+                load_result = mcad.execute_mcad_simulation()
+            except MCADCalculationError as exc:
+                logger.warning(
+                    "Load point rejected; recycling Motor-CAD instance: %s detail=%s",
+                    context,
+                    exc,
+                )
+                mcad_instance_handling.shutdown_mcad_instance()
+                load_result = (None, False)
+            else:
+                mcad_instance_handling.record_mcad_load_point()
 
             outcome = "completed" if load_result[1] else "rejected"
             result = load_result

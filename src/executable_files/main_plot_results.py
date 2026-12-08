@@ -11,7 +11,7 @@ from src.modules.plotting.training_size_report_run import (
     replot_training_size_report,
 )
 
-MODEL_FOLDER: str = "Reference_model_pointwise/20261127_172839_697dbab8"
+MODEL_FOLDER: str = "Reference_model_pointwise/20261127_172839_697dbab8"#20261128_114604_2f962420"#/0020_machines"
 PLOT_PREDICTIONS: bool = True
 PLOT_TRAINING_DATA: bool = False
 PLOT_TRAINING_SIZE_REPORT: bool = True
