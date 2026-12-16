@@ -2,6 +2,7 @@ import logging
 
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.config.config_paths import PATH_TRAINING_DATA
+from src.config.training_settings import CombiLossGrid
 from src.modules.neuronal_networks.data.loading import DataLoader
 from src.modules.neuronal_networks.data.tensors import TrainTestDataTensors
 from src.modules.neuronal_networks.models.autoencoder_collection import (
@@ -46,6 +47,7 @@ class OptimizationPipline(MyPipeline):
         ui_factory: PipelineUIFactory | None = None,
         resume_studies: dict[str, str] | None = None,
         point_batch_size: int | None = None,
+        combi_loss_grid: CombiLossGrid = "small_map",
     ) -> None:
         validate_search_settings(
             search_space.max_num_layers,
@@ -74,6 +76,7 @@ class OptimizationPipline(MyPipeline):
             weight_decay=weight_decay,
             num_epochs=num_epochs,
             patience=patience,
+            combi_loss_grid=combi_loss_grid,
         )
 
         super().__init__(

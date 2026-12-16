@@ -52,11 +52,13 @@ from src.modules.neuronal_networks.data.tensors import (
 
 logger = logging.getLogger(__name__)
 
+
 @dataclass(frozen=True, slots=True)
 class MachineMapCounts:
     complete: int
     incomplete: int
     invalid: int
+
 
 class DataLoader:
     def __init__(self, training_directory: Path) -> None:
@@ -303,9 +305,9 @@ class DataLoader:
         return _machines
 
     def _clean_data(
-            self,
-            df: pd.DataFrame,
-            name: str,
+        self,
+        df: pd.DataFrame,
+        name: str,
     ) -> tuple[pd.DataFrame, MachineMapCounts]:
         remove: list[int] = []
         complete = 0
@@ -313,6 +315,26 @@ class DataLoader:
         invalid = 0
 
         for geometry, frame in self._identify_machines_in_csv(df):
+            all_airgap_values_zero = bool(frame["BMean_AirGap"].eq(0.0).all())
+
+            efficiency = frame["SystemEfficiency"]
+            invalid_efficiency_points = int(
+                (efficiency.le(0.0) | efficiency.gt(100.0)).sum()
+            )
+
+            if all_airgap_values_zero or invalid_efficiency_points:
+                remove.extend(frame.index)
+                invalid += 1
+                logger.info(
+                    "Excluded defective machine: csv=%s geometry=%s "
+                    "all_airgap_values_zero=%s invalid_efficiency_points=%d",
+                    name,
+                    geometry,
+                    all_airgap_values_zero,
+                    invalid_efficiency_points,
+                )
+                continue
+
             points = frame[AXIS_LIST]
             if points.duplicated().any():
                 remove.extend(frame.index)
@@ -338,12 +360,6 @@ class DataLoader:
                     len(missing),
                     len(extra),
                 )
-                continue
-
-            if bool(frame["BMean_AirGap"].eq(0.0).all()):
-                remove.extend(frame.index)
-                invalid += 1
-                logger.info("Excluded zero-field machine: csv=%s %s", name, geometry)
                 continue
 
             complete += 1

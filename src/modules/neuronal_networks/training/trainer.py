@@ -6,6 +6,7 @@ import time
 import torch
 
 from src.config.config_mcad_parameters import AXIS_LIST
+from src.config.training_settings import CombiLossGrid, parse_combi_loss_grid
 from src.modules.neuronal_networks.data.pointwise import (
     DEFAULT_POINT_BATCH_SIZE,
     POINT_FEATURE_NAMES,
@@ -33,6 +34,8 @@ class NNTrainer:
         weight_decay: float = 1e-3,
         num_epochs: int = 2000,
         patience: int = 50,
+        *,
+        combi_loss_grid: CombiLossGrid = "small_map",
     ) -> None:
         if type(patience) is not int or patience < 1:
             raise ValueError("patience must be a positive integer.")
@@ -65,6 +68,7 @@ class NNTrainer:
         self.weight_decay = weight_decay
         self.num_epochs = num_epochs
         self.patience = patience
+        self.combi_loss_grid: CombiLossGrid = parse_combi_loss_grid(combi_loss_grid)
 
         # data
         self.train_data: MachineDataTensor
@@ -83,6 +87,13 @@ class NNTrainer:
         self._small_map_shape: tuple[int, ...] | None = None
         self._small_map_indices: torch.Tensor | None = None
 
+    def loss_scope(self, *, fixed_autoencoder: bool, pointwise: bool) -> str:
+        if pointwise:
+            return "all_operating_points"
+        if fixed_autoencoder:
+            return self.combi_loss_grid
+        return "full_map"
+
     def start(
         self,
         neuronal_network: MLP | Conv3dAutoencoder,
@@ -97,7 +108,8 @@ class NNTrainer:
 
         if cancellation is not None:
             cancellation.raise_if_requested()
-
+        if self.combi_loss_grid == "full_map" and trained_autoencoder is None:
+            raise ValueError("combi_loss_grid='full_map' requires a fixed autoencoder.")
         if (
             isinstance(neuronal_network, Conv3dAutoencoder)
             and trained_autoencoder is not None
@@ -204,6 +216,10 @@ class NNTrainer:
             "learning_rate": self.learning_rate,
             "weight_decay": self.weight_decay,
             "fixed_autoencoder": trained_autoencoder is not None,
+            "loss_scope": self.loss_scope(
+                fixed_autoencoder=trained_autoencoder is not None,
+                pointwise=point_grid is not None,
+            ),
         }
 
         monitor = TrainingMonitor(
@@ -393,15 +409,17 @@ class NNTrainer:
             optimizer.zero_grad()
 
         if isinstance(self.neuronal_network, MLP):
-            mlp_prediction = self.neuronal_network(data.geometry_tensor)
+            map_prediction: torch.Tensor = self.neuronal_network(data.geometry_tensor)
+            target: torch.Tensor = data.map_tensor
+
             if self.trained_autoencoder is not None:
-                map_prediction = self.trained_autoencoder.decode(mlp_prediction)
-                small_map_pred = self._get_small_map(map_prediction)
-                small_map = self._get_small_map(data.map_tensor)
-                loss = self._checked_loss(small_map, small_map_pred)
-            else:
-                map_prediction = mlp_prediction
-                loss = self._checked_loss(data.map_tensor, map_prediction)
+                map_prediction = self.trained_autoencoder.decode(map_prediction)
+
+                if self.combi_loss_grid == "small_map":
+                    map_prediction = self._get_small_map(map_prediction)
+                    target = self._get_small_map(target)
+
+            loss = self._checked_loss(target, map_prediction)
 
         elif (
             isinstance(self.neuronal_network, Conv3dAutoencoder)

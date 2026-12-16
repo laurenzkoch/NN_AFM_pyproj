@@ -225,13 +225,13 @@ class Objective:
             },
         )
         trial.set_user_attr("channel_index", self.channel_index)
-        loss_scope: str = "full_map"
-        if self.point_batch_size is not None:
-            loss_scope = "all_operating_points"
-        elif autoencoder is not None:
-            loss_scope = "small_map"
-
-        trial.set_user_attr("loss_scope", loss_scope)
+        trial.set_user_attr(
+            "loss_scope",
+            self.trainer.loss_scope(
+                fixed_autoencoder=autoencoder is not None,
+                pointwise=self.point_batch_size is not None,
+            ),
+        )
 
         return test_loss
 

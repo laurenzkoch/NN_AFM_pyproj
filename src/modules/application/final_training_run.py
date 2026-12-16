@@ -6,6 +6,7 @@ from pathlib import Path
 from src.config.config_logging import configure_application_logging
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.config.config_paths import PATH_TRAINING_DATA
+from src.config.training_settings import CombiLossGrid, parse_combi_loss_grid
 from src.modules.application.final_training_export import FinalTrainingExport
 from src.modules.neuronal_networks.data.loading import DataLoader
 from src.modules.neuronal_networks.data.pointwise import DEFAULT_POINT_BATCH_SIZE
@@ -74,7 +75,14 @@ def _read_channel_seeds(value: object, seed: int) -> tuple[int, ...]:
     return tuple(seeds)
 
 
-def run_saved_final_training(model_folder: str | Path, workers: int) -> Path:
+def run_saved_final_training(
+    model_folder: str | Path,
+    workers: int,
+    *,
+    combi_loss_grid: CombiLossGrid | None = None,
+    raw_model_path: Path | None = None,
+) -> Path:
+
     configure_application_logging()
     require_arial()
 
@@ -92,7 +100,11 @@ def run_saved_final_training(model_folder: str | Path, workers: int) -> Path:
     expected_hashes = dict(evaluation["source_hashes"])
     del evaluation, checkpoint
 
-    raw_path = directory / "RawModel.pt"
+    raw_path = (
+        directory / "RawModel.pt"
+        if raw_model_path is None
+        else resolve_model_directory(raw_model_path.parent) / raw_model_path.name
+    )
     architecture = load_raw_model(raw_path)
     autoencoders = load_fixed_autoencoders(raw_path, architecture)
     training_names = _read_names(metadata.get("training_csvs"), "training_csvs")
@@ -114,6 +126,26 @@ def run_saved_final_training(model_folder: str | Path, workers: int) -> Path:
     config = metadata.get("training_config")
     if not isinstance(config, dict):
         raise TypeError("The checkpoint training configuration must be a dictionary.")
+
+    effective_loss_grid: CombiLossGrid = parse_combi_loss_grid(
+        config.get("combi_loss_grid", "small_map")
+        if combi_loss_grid is None
+        else combi_loss_grid
+    )
+
+    category: ModelCategory = _CATEGORIES[variant]
+    if effective_loss_grid == "full_map":
+        if variant != "combi" or autoencoders is None:
+            raise ValueError(
+                "Full-map training requires a combined RawModel and a combined "
+                "training run as the configuration source."
+            )
+        category = "Combi_model_full_map"
+
+    metadata["training_config"] = {
+        **config,
+        "combi_loss_grid": effective_loss_grid,
+    }
 
     learning_rate = config.get("learning_rate")
     weight_decay = config.get("weight_decay")
@@ -147,6 +179,7 @@ def run_saved_final_training(model_folder: str | Path, workers: int) -> Path:
             weight_decay=float(weight_decay),
             num_epochs=epochs,
             patience=patience,
+            combi_loss_grid=effective_loss_grid,
         )
 
     autoencoder_seed = metadata.get("autoencoder_seed")
@@ -156,7 +189,7 @@ def run_saved_final_training(model_folder: str | Path, workers: int) -> Path:
         len(data.split_machine_ids["train"]),
     )
     exporter = FinalTrainingExport(
-        root_model_path=make_model_path(_CATEGORIES[variant]),
+        root_model_path=make_model_path(category),
         seed=seed,
         autoencoders=autoencoders,
         autoencoder_seed=(

@@ -201,6 +201,7 @@ def make_frame(
                     for channel, name in enumerate(OUTPUT_NEURON_LIST):
                         row[name] = machine * 100.0 + point_index + channel
 
+                    row["SystemEfficiency"] = 60.0 + 20.0 * point_index / points_per_map
                     rows.append(row)
 
     return pd.DataFrame(rows, columns=CSV_PARAMETERS)

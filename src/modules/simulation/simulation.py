@@ -252,7 +252,11 @@ class MCADSimulation:
                 if len(existing) < len(points):
                     self._run_load_points(
                         executor,
-                        (point for index, point in enumerate(points) if index not in existing),
+                        (
+                            point
+                            for index, point in enumerate(points)
+                            if index not in existing
+                        ),
                         log_context=log_context,
                         already_present=len(existing),
                     )
@@ -357,12 +361,12 @@ class MCADSimulation:
                 )
 
     def _run_load_points(
-            self,
-            executor: SimulationExecutor,
-            batch: Iterable[OperatingPoint],
-            *,
-            log_context: str,
-            already_present: int = 0,
+        self,
+        executor: SimulationExecutor,
+        batch: Iterable[OperatingPoint],
+        *,
+        log_context: str,
+        already_present: int = 0,
     ) -> None:
         self.cancellation.raise_if_requested()
 
@@ -374,7 +378,7 @@ class MCADSimulation:
             self.cancellation.raise_if_requested()
 
             if len(requests) >= self.num_workers or any(
-                    request.future.done() for request in requests
+                request.future.done() for request in requests
             ):
                 stored, rejected = self._collect_results(
                     requests,
@@ -489,10 +493,10 @@ class MCADSimulation:
         return 0
 
     def _collect_results(
-            self,
-            requests: list[PendingRequest],
-            *,
-            wait_for_all: bool = True,
+        self,
+        requests: list[PendingRequest],
+        *,
+        wait_for_all: bool = True,
     ) -> tuple[int, bool]:
         pending = {request.future: request for request in requests}
         requests.clear()
@@ -520,10 +524,10 @@ class MCADSimulation:
                     continue
 
                 if store_load_result(
-                        request,
-                        result_cache=self.result_cache,
-                        cancellation=self.cancellation,
-                        report_progress=self._report_progress,
+                    request,
+                    result_cache=self.result_cache,
+                    cancellation=self.cancellation,
+                    report_progress=self._report_progress,
                 ):
                     stored += request.count
                 else:
@@ -532,8 +536,8 @@ class MCADSimulation:
             if rejected:
                 for future in tuple(pending):
                     if (
-                            not isinstance(future, AcknowledgedResultFuture)
-                            and future.cancel()
+                        not isinstance(future, AcknowledgedResultFuture)
+                        and future.cancel()
                     ):
                         del pending[future]
 

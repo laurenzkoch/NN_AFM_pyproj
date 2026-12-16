@@ -110,6 +110,8 @@ def validate_source_metadata(
 def select_dataset_sources(
     directory: Path,
     training_filenames: str | Sequence[str],
+    *,
+    test_filenames: str | Sequence[str] | None = None,
 ) -> DatasetSources:
     if not directory.is_dir():
         raise NotADirectoryError(directory)
@@ -121,27 +123,33 @@ def select_dataset_sources(
     if len(training_paths) != len(training):
         raise ValueError("Training CSV sources must identify distinct files.")
 
-    test: tuple[str, ...] = tuple(
-        path.name
-        for path in sorted(
-            directory.iterdir(),
-            key=lambda path: path.name.casefold(),
+    if test_filenames is None:
+        test = tuple(
+            path.name
+            for path in sorted(
+                directory.iterdir(),
+                key=lambda path: path.name.casefold(),
+            )
+            if path.is_file()
+            and path.suffix.lower() == ".csv"
+            and path.resolve() not in training_paths
         )
-        if path.is_file()
-        and path.suffix.lower() == ".csv"
-        and path.resolve() not in training_paths
-    )
-
-    reference = validate_source_metadata(
-        directory,
-        (*training, *test),
-    )
+    else:
+        test = normalize_filenames(test_filenames, allow_empty=True)
 
     if not test:
-        raise ValueError(
-            f"No test CSV found in {directory}. Keep at least one CSV "
-            "outside the training selection."
-        )
+        if test_filenames is None:
+            raise ValueError(f"No test CSV found in {directory}.")
+        raise ValueError("At least one test CSV must be specified.")
+
+    test_paths = {(directory / name).resolve() for name in test}
+    if len(test_paths) != len(test):
+        raise ValueError("Test CSV sources must identify distinct files.")
+
+    if training_paths.intersection(test_paths):
+        raise ValueError("Training and test CSVs must be different files.")
+
+    reference = validate_source_metadata(directory, (*training, *test))
 
     grid = MapGrid.from_payload(reference["payload"].get("map_grid"))
 

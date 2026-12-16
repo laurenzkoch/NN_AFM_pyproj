@@ -66,7 +66,9 @@ class ResumeIndex:
         if not path.is_file():
             return index
 
-        machine_positions = tuple(CSV_PARAMETERS.index(name) for name in _MACHINE_COLUMNS)
+        machine_positions = tuple(
+            CSV_PARAMETERS.index(name) for name in _MACHINE_COLUMNS
+        )
         row_positions = tuple(
             CSV_PARAMETERS.index(name)
             for name in (*_REFERENCE_COLUMNS, *_POINT_COLUMNS)
@@ -103,7 +105,7 @@ class ResumeIndex:
             return None
 
         values = np.asarray(candidates[0], dtype=np.float64)
-        references = values[:, :len(_REFERENCE_COLUMNS)]
+        references = values[:, : len(_REFERENCE_COLUMNS)]
         stored = references[0]
         if not np.allclose(references, stored, rtol=_RTOL, atol=_ATOL):
             return None
@@ -125,4 +127,4 @@ class ResumeIndex:
         ):
             return None
 
-        return SavedMap(reference, values[:, len(_REFERENCE_COLUMNS):])
+        return SavedMap(reference, values[:, len(_REFERENCE_COLUMNS) :])

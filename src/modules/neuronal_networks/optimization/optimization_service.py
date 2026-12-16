@@ -160,6 +160,7 @@ class OptimizationService:
                 weight_decay=self.trainer.weight_decay,
                 num_epochs=self.trainer.num_epochs,
                 patience=self.trainer.patience,
+                combi_loss_grid=self.trainer.combi_loss_grid,
             ),
             workers=self.num_workers,
             seed=self.seed,

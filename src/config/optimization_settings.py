@@ -12,6 +12,7 @@ from src.modules.neuronal_networks.optimization.optimization_types import (
 @dataclass(frozen=True, slots=True)
 class OptimizationSettings:
     training_csvs: tuple[str, ...] = ()
+    test_csvs: tuple[str, ...] = ()
     network_type: NetworkType = "MLP"
 
     trials_per_worker: int = 4000

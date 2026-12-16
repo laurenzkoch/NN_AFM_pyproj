@@ -119,21 +119,28 @@ def _write_report(
                     (
                         "CSV-Fehler"
                         if "CSV-Fehler:" in check.detail
-                        else "Nicht bewertet" if counts is None else ""
+                        else "Nicht bewertet"
+                        if counts is None
+                        else ""
                     ),
                 ]
             )
 
         if rows:
             table_height = 0.26 * (len(rows) + 1) / height
-            axis = figure.add_axes((0.04, 1 - 1.65 / height - table_height,
-                                    0.92, table_height))
+            axis = figure.add_axes(
+                (0.04, 1 - 1.65 / height - table_height, 0.92, table_height)
+            )
             axis.set_axis_off()
             table = axis.table(
                 cellText=rows,
                 colLabels=[
-                    "CSV-Datei", "Metadaten", "Vollständig", "Unvollständig",
-                    "Fehlerhaft", "Dateistatus",
+                    "CSV-Datei",
+                    "Metadaten",
+                    "Vollständig",
+                    "Unvollständig",
+                    "Fehlerhaft",
+                    "Dateistatus",
                 ],
                 colWidths=[0.47, 0.16, 0.09, 0.10, 0.08, 0.10],
                 cellLoc="left",
@@ -175,7 +182,8 @@ def run_csv_audit(directory: Path, reference_csv: str | None = None) -> Path:
 
     paths = sorted(
         (
-            path for path in directory.iterdir()
+            path
+            for path in directory.iterdir()
             if path.is_file() and path.suffix.lower() == ".csv"
         ),
         key=lambda path: path.name.casefold(),
@@ -193,7 +201,9 @@ def run_csv_audit(directory: Path, reference_csv: str | None = None) -> Path:
         (reference_name,) = normalize_filenames(reference_csv)
         reference = documents.get(reference_name)
         if reference is None or not is_compatible_metadata(reference, reference):
-            raise ValueError(f"CSV has no compatible reference metadata: {reference_name}")
+            raise ValueError(
+                f"CSV has no compatible reference metadata: {reference_name}"
+            )
     else:
         reference_name, reference = next(
             (

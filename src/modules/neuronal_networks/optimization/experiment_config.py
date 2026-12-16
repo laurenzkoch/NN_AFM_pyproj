@@ -130,14 +130,14 @@ class ExperimentConfigBuilder:
 
         feature_names: list[str] = list(MACHINE_DEFINITION)
         pointwise_settings: dict[str, object] = {}
-        loss_scope: str = (
-            "small_map" if self.trained_autoencoder is not None else "full_map"
+        loss_scope: str = self.trainer.loss_scope(
+            fixed_autoencoder=self.trained_autoencoder is not None,
+            pointwise=self.point_batch_size is not None,
         )
 
         if self.point_batch_size is not None:
             feature_names = list(POINT_FEATURE_NAMES)
             mlp_output_dims = (1,)
-            loss_scope = "all_operating_points"
             pointwise_settings["point_batch_size"] = self.point_batch_size
             relevant_sources += ("src/modules/neuronal_networks/data/pointwise.py",)
 

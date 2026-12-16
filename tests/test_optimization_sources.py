@@ -19,6 +19,25 @@ from src.modules.neuronal_networks.data.sources import (
 from tests.conftest import make_frame, write_frame
 
 
+def test_explicit_test_csvs_ignore_unselected_files(tmp_path: Path) -> None:
+    write_frame(tmp_path / "train.csv", make_frame(1, 0))
+    write_frame(tmp_path / "test.csv", make_frame(1, 20))
+
+    (tmp_path / "ignored.csv").write_text(
+        "CSV ohne Metadaten\n",
+        encoding="utf-8",
+    )
+
+    sources = select_dataset_sources(
+        tmp_path,
+        training_filenames=("train.csv",),
+        test_filenames=("test.csv",),
+    )
+
+    assert sources.training == ("train.csv",)
+    assert sources.test == ("test.csv",)
+
+
 def test_training_files_are_merged_without_splitting(
     tmp_path: Path,
 ) -> None:

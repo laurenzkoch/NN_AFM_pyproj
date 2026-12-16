@@ -10,6 +10,7 @@ from src.config.config_logging import configure_application_logging
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
 from src.config.config_paths import PATH_TRAINING_DATA
 from src.config.optimization_settings import OptimizationSettings
+from src.config.training_settings import COMBI_LOSS_GRIDS, CombiLossGrid
 from src.modules.application.final_training_export import FinalTrainingExport
 from src.modules.data_management.json_types import JSONValue
 from src.modules.neuronal_networks.data.sources import (
@@ -51,6 +52,7 @@ class OptimizationArguments(argparse.Namespace):
     max_neuron: int
     unit_step: int
     csv: list[str] | None
+    test_csv: list[str] | None
     seed: int
     trials: int
     worker_timeout: float | None
@@ -59,6 +61,7 @@ class OptimizationArguments(argparse.Namespace):
     resume_study: list[tuple[str, str]] | None
     workers: int
     point_batch_size: int | None
+    combi_loss_grid: CombiLossGrid
 
 
 class TrainingConfig(TypedDict):
@@ -66,6 +69,7 @@ class TrainingConfig(TypedDict):
     weight_decay: float
     num_epochs: int
     patience: int
+    combi_loss_grid: CombiLossGrid
 
 
 def _search_metrics(
@@ -137,6 +141,14 @@ def run_optimization(
         help=("Training CSV filenames; repeat --csv or provide several names."),
     )
     parser.add_argument(
+        "--test-csv",
+        nargs="+",
+        action="extend",
+        default=None,
+        metavar="FILE.csv",
+        help="Test CSV filenames. Use one or more names from Training_data.",
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         default=settings.seed,
@@ -174,6 +186,12 @@ def run_optimization(
         default=settings.autoencoders,
     )
     parser.add_argument(
+        "--combi-loss-grid",
+        choices=COMBI_LOSS_GRIDS,
+        default=settings.training.combi_loss_grid,
+        help="Evaluate the combined model on a reduced or complete decoded map.",
+    )
+    parser.add_argument(
         "--resume-study",
         type=_parse_resume_study,
         action="append",
@@ -189,15 +207,24 @@ def run_optimization(
         training_filenames: tuple[str, ...] = normalize_filenames(
             settings.training_csvs if args.csv is None else args.csv
         )
-
+        requested_test_filenames = normalize_filenames(
+            settings.test_csvs if args.test_csv is None else args.test_csv,
+            allow_empty=True,
+        )
     except ValueError as error:
         parser.error(str(error))
+
+    if not requested_test_filenames:
+        parser.error("Set test_csvs in SETTINGS or pass at least one --test-csv.")
 
     if args.workers < 1:
         parser.error("--workers must be positive.")
 
     if args.network_type == "CNN" and args.autoencoders is not None:
         parser.error("--autoencoders can only be combined with --network-type MLP.")
+
+    if args.combi_loss_grid == "full_map" and args.autoencoders is None:
+        parser.error("--combi-loss-grid full_map requires --autoencoders.")
 
     if args.point_batch_size is not None:
         if type(args.point_batch_size) is not int or args.point_batch_size < 1:
@@ -253,6 +280,7 @@ def run_optimization(
     selected_sources: DatasetSources = select_dataset_sources(
         directory=PATH_TRAINING_DATA,
         training_filenames=training_filenames,
+        test_filenames=requested_test_filenames,
     )
 
     test_filenames: tuple[str, ...] = selected_sources.test
@@ -273,6 +301,7 @@ def run_optimization(
         "weight_decay": settings.training.weight_decay,
         "num_epochs": settings.training.num_epochs,
         "patience": settings.training.patience,
+        "combi_loss_grid": args.combi_loss_grid,
     }
 
     search_space: NetworkSearchSpace = NetworkSearchSpace(
@@ -338,6 +367,7 @@ def run_optimization(
             "weight_decay": training["weight_decay"],
             "num_epochs": training["num_epochs"],
             "patience": training["patience"],
+            "combi_loss_grid": training["combi_loss_grid"],
         },
     }
     if args.point_batch_size is not None:

@@ -24,6 +24,7 @@ class TrainingDetails(TypedDict):
     learning_rate: float
     weight_decay: float
     fixed_autoencoder: bool
+    loss_scope: str
 
 
 @dataclass(frozen=True, slots=True)

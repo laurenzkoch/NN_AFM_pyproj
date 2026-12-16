@@ -83,6 +83,7 @@ def thesis_plot_style(
         "savefig.bbox": None,
     }
 
+
 def format_channel_metric(
     metrics: dict[str, JSONValue],
     metric_name: str,

@@ -53,6 +53,7 @@ def save_training_result(
             "weight_decay": training.weight_decay,
             "num_epochs": training.num_epochs,
             "patience": training.patience,
+            "combi_loss_grid": training.combi_loss_grid,
         },
     }
 

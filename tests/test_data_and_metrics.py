@@ -84,6 +84,7 @@ def test_loader_normalizes_using_training_only_and_preserves_sources(
     frame = make_frame()
     external = make_frame(1, 20)
     external.loc[:, OUTPUT_NEURON_LIST] = 2_000_000.0
+    external.loc[:, "SystemEfficiency"] = 95.0
     main_path = tmp_path / "main.csv"
     test_path = tmp_path / "test.csv"
     write_frame(main_path, frame)
@@ -178,6 +179,33 @@ def test_loader_removes_only_machines_with_all_airgap_values_zero(
     assert data.train.map_tensor.shape[0] == 1
     assert len(data.split_machine_ids["train"]) == 1
     assert file_sha256(train_path) == original_hash
+
+
+@pytest.mark.parametrize("invalid_efficiency", [-0.1, 0.0, 100.1])
+def test_loader_drops_whole_machine_for_one_invalid_efficiency_point(
+    tmp_path: Path,
+    invalid_efficiency: float,
+) -> None:
+    train = make_frame(2, 0)
+    test = make_frame(2, 20)
+
+    train.loc[train.index[0], "SystemEfficiency"] = invalid_efficiency
+    test.loc[test.index[0], "SystemEfficiency"] = invalid_efficiency
+
+    write_frame(tmp_path / "train.csv", train)
+    write_frame(tmp_path / "test.csv", test)
+
+    data = DataLoader(tmp_path).load("train.csv", ("test.csv",))
+    bore_index = GEOMETRY_INPUT_COLUMNS.index("Stator_Bore")
+
+    train_geometry = data.train.physical_geometry
+    test_geometry = data.test.physical_geometry
+    assert train_geometry is not None
+    assert test_geometry is not None
+    assert train_geometry[:, bore_index].tolist() == [71.0]
+    assert test_geometry[:, bore_index].tolist() == [91.0]
+    assert data.train.map_tensor.shape[0] == len(data.split_machine_ids["train"]) == 1
+    assert data.test.map_tensor.shape[0] == len(data.split_machine_ids["test"]) == 1
 
 
 def test_loader_rejects_test_split_without_usable_machines(

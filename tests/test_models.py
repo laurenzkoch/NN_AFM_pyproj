@@ -11,6 +11,7 @@ from src.config.config_mcad_parameters import (
     MAP_SIZE,
 )
 from src.config.config_nn_parameters import OUTPUT_NEURON_LIST
+from src.config.training_settings import CombiLossGrid
 from src.modules.data_management.hashing import file_sha256
 from src.modules.geometry.feature_schema import MACHINE_DEFINITION
 from src.modules.neuronal_networks.data.tensors import (
@@ -29,6 +30,7 @@ from src.modules.neuronal_networks.model_data_io.model_io import (
     predict_raw_geometry,
     save_bundle,
 )
+from src.modules.neuronal_networks.models.autoencoder import Conv3dAutoencoder
 from src.modules.neuronal_networks.models.mlp import MLP
 from src.modules.neuronal_networks.models.surrogate import (
     SubSurrogateModel,
@@ -308,3 +310,64 @@ def test_evaluation_export(
             assert not value.requires_grad
 
     assert set(tmp_path.iterdir()) == {model_path, output_path}
+
+
+@pytest.mark.training
+@pytest.mark.parametrize("loss_grid", ["small_map", "full_map"])
+def test_combined_training_grid_controls_mse_and_updates(
+    loss_grid: CombiLossGrid,
+) -> None:
+    map_shape = (5, 5, 5)
+    geometry = torch.zeros((1, 1))
+    targets = torch.zeros((1, *map_shape, 1))
+    targets[0, 1, 1, 1, 0] = 1.0
+
+    mlp = MLP(
+        num_input_neurons=1,
+        output_dims=(1,),
+        hidden_layer_neurons=(),
+    )
+    autoencoder = Conv3dAutoencoder(
+        latent_dim=1,
+        features=(1,),
+        map_shape=map_shape,
+        kernel_size=1,
+    )
+
+    with torch.no_grad():
+        for parameter in mlp.parameters():
+            parameter.zero_()
+        for parameter in autoencoder.parameters():
+            parameter.zero_()
+        autoencoder.decoder_linear.weight.fill_(1.0)
+        autoencoder.decoder_conv[0].weight.fill_(1.0)
+
+    original_weights = {
+        name: parameter.detach().clone()
+        for name, parameter in autoencoder.named_parameters()
+    }
+    trainer = NNTrainer(num_epochs=1, patience=1, combi_loss_grid=loss_grid)
+    trainer.start(
+        neuronal_network=mlp,
+        train_data=MachineDataTensor(geometry.clone(), targets.clone()),
+        test_data=MachineDataTensor(geometry.clone(), targets.clone()),
+        trained_autoencoder=autoencoder,
+    )
+
+    with torch.no_grad():
+        latent = mlp(geometry)
+        prediction = autoencoder.decode(latent)
+        full_mse = (prediction - targets).square().mean().item()
+
+    if loss_grid == "small_map":
+        assert trainer.best_test_loss == pytest.approx(0.0)
+        assert latent.item() == pytest.approx(0.0)
+    else:
+        assert trainer.best_test_loss == pytest.approx(full_mse)
+        assert 0.0 < full_mse < 1.0 / 125
+        assert latent.item() > 0.0
+
+    for name, parameter in autoencoder.named_parameters():
+        assert not parameter.requires_grad
+        assert parameter.grad is None
+        torch.testing.assert_close(parameter, original_weights[name], rtol=0, atol=0)

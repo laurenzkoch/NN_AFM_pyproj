@@ -233,6 +233,7 @@ def test_complete_standalone_training_without_gui_or_motorcad(
                 "first.csv",
                 "second.csv",
             ),
+            test_csvs=("test.csv",),
             create_reports=False,
             training=TrainingSettings(
                 num_epochs=2,
@@ -302,10 +303,11 @@ def test_complete_standalone_training_without_gui_or_motorcad(
 def test_training_cli_selection_overrides_settings(
     tmp_path: Path,
 ) -> None:
-    args, filenames = training_run._parse_arguments(
+    args, filenames, test_filenames = training_run._parse_arguments(
         RawTrainingSettings(
             raw_model=tmp_path / "RawModel.json",
             training_csvs=("old.csv",),
+            test_csvs=("old_test.csv",),
         ),
         [
             "--csv",
@@ -313,6 +315,9 @@ def test_training_cli_selection_overrides_settings(
             "--csv",
             "second.csv",
             "--no-reports",
+            "--test-csv",
+            "test_a.csv",
+            "test_b.csv",
         ],
     )
 
@@ -321,6 +326,7 @@ def test_training_cli_selection_overrides_settings(
         "second.csv",
     )
     assert not args.create_reports
+    assert test_filenames == ("test_a.csv", "test_b.csv")
 
 
 def test_gui_failure_requests_cancellation_and_keeps_original_error(

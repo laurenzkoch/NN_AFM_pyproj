@@ -79,11 +79,11 @@ def _save_methodology_page(
         ),
         (
             "Auswertung",
-            "Das Bestimmtheitsmaß R² wird je Zielgröße getrennt für Training "
-            "und Test über alle ausgewerteten Maschinen und Betriebspunkte "
-            "des jeweiligen Datensatzes berechnet. Bei konstanten Referenzwerten "
-            "ist R² undefiniert. Die Schwellenmarkierung kennzeichnet die "
-            "kleinste ausgewertete Trainingsgröße mit Test-R² über 0,925.",
+            "Die Schwellenmarkierung kennzeichnet die früheste ausgewertete "
+            "Trainingsgröße, ab der alle folgenden Test-R²-Werte über der "
+            "Schwelle liegen. Zusätzlich wird das höchste Test-R² mit der "
+            "zugehörigen Anzahl an Trainingsmaschinen markiert. Bei Gleichstand "
+            "wird die kleinere Trainingsgröße angegeben.",
         ),
         (
             "Rechenkonfiguration",
@@ -130,15 +130,26 @@ def _save_r2_page(
     train_color: str,
     test_color: str,
 ) -> None:
-    threshold = 0.925
-    first_above = min(
+    threshold = 0.99
+    stable_above: tuple[int, float, float] | None = None
+
+    for count, score, duration in reversed(
+        list(zip(counts, test_r2, durations, strict=True))
+    ):
+        if not math.isfinite(score) or score <= threshold:
+            break
+
+        stable_above = (count, score, duration)
+
+    max_point = max(
         (
             (count, score, duration)
             for count, score, duration in zip(
                 counts, test_r2, durations, strict=True
             )
-            if math.isfinite(score) and score > threshold
+            if math.isfinite(score)
         ),
+        key=lambda point: (point[1], -point[0]),
         default=None,
     )
 
@@ -150,30 +161,74 @@ def _save_r2_page(
         fig.suptitle(title)
         accuracy_ax = fig.add_subplot()
         accuracy_ax.plot(
-            counts, train_r2, color=train_color, linestyle="--",
-            linewidth=1.2, label="Training",
+            counts,
+            train_r2,
+            color=train_color,
+            linestyle="--",
+            linewidth=1.2,
+            label="Training",
         )
         accuracy_ax.plot(
-            counts, test_r2, color=test_color,
-            linewidth=1.5, label="Test (Modellauswahl)",
+            counts,
+            test_r2,
+            color=test_color,
+            linewidth=1.5,
+            label="Test",
         )
         accuracy_ax.axhline(
-            threshold, color="0.45", linestyle=":", linewidth=1.0,
-            label="Schwelle R² = 0,925",
+            threshold,
+            color="0.45",
+            linestyle=":",
+            linewidth=1.0,
+            label="Schwelle R² = 0,990",
         )
 
-        if first_above is not None:
-            count, score, duration = first_above
+        threshold_text = str(threshold).replace(".", ",")
+
+        if stable_above is not None and stable_above != max_point:
+            count, score, duration = stable_above
             accuracy_ax.scatter(
-                count, score, s=45, facecolors="white", edgecolors=test_color,
-                linewidths=1.5, zorder=4,
+                count,
+                score,
+                s=45,
+                facecolors="white",
+                edgecolors=test_color,
+                linewidths=1.5,
+                zorder=4,
                 label=(
-                    f"Test > 0,925 ab {count} Maschinen\n"
-                    f"{duration_label}: {duration:.2f} s"
+                    f"R² ab {count} Maschinen durchgehend über "
+                    f"{threshold_text}\n{duration_label}: {duration:.2f} s"
                 ),
             )
+
+        if max_point is not None:
+            count, score, duration = max_point
+            score_text = f"{score:.3f}".replace(".", ",")
+            label = f"Maximales Test-R²: {score_text} bei {count} Maschinen"
+
+            if max_point == stable_above:
+                label += (
+                    f"\nAb dieser Trainingsgröße durchgehend über {threshold_text}"
+                )
+
+            accuracy_ax.scatter(
+                count,
+                max(score, -0.2),
+                marker="v" if score < -0.2 else "D",
+                s=58,
+                color=test_color,
+                edgecolors="white",
+                linewidths=1.0,
+                zorder=5,
+                clip_on=False,
+                label=f"{label}\n{duration_label}: {duration:.2f} s",
+            )
         else:
-            accuracy_ax.set_title("Schwelle im Test nicht überschritten", loc="left")
+            accuracy_ax.set_title(
+                "Keine gültigen Test-R²-Werte",
+                loc="left",
+                fontsize=10,
+            )
 
         accuracy_ax.set_xlabel("Anzahl Trainingsmaschinen")
         accuracy_ax.set_ylabel("Bestimmtheitsmaß R²")
@@ -189,11 +244,7 @@ def _save_r2_page(
 
 
 def _mean_r2(values: Sequence[float | None]) -> float:
-    defined = [
-        value
-        for value in values
-        if value is not None and math.isfinite(value)
-    ]
+    defined = [value for value in values if value is not None and math.isfinite(value)]
     if not defined or len(defined) != len(values):
         return math.nan
 
@@ -232,8 +283,7 @@ def create_training_size_report(
             _save_r2_page(
                 pdf,
                 title=(
-                    f"{model_display_name(variant)} · "
-                    "Mittleres R² über alle Zielgrößen"
+                    f"{model_display_name(variant)} · Mittleres R² über alle Zielgrößen"
                 ),
                 counts=counts,
                 train_r2=[_mean_r2(run.train_r2) for run in runs],
@@ -270,7 +320,6 @@ def create_training_size_report(
                 )
 
                 with mpl.rc_context(rc=thesis_plot_style(A4_PORTRAIT_WIDTH_MM)):
-
                     fig = plt.figure(
                         figsize=(
                             A4_PORTRAIT_WIDTH_MM / 25.4,
@@ -307,7 +356,7 @@ def create_training_size_report(
 
                         epochs_ax.set_ylabel("Anzahl ausgeführter Epochen")
                         epochs_ax.set_xlabel("Anzahl Trainingsmaschinen")
-                        epochs_ax.set_ylim(0.0, 2000)
+                        epochs_ax.set_ylim(0.0, 4000)
                         epochs_ax.xaxis.set_major_locator(MaxNLocator(integer=True))
 
                         for axis in (time_ax, epochs_ax):
